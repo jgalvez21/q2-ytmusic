@@ -1,0 +1,520 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"q2-ytmusic/internal/q2spot"
+	"q2-ytmusic/internal/yt"
+)
+
+// The Q2's YouTube Music page over Q2SPOT/1 (q2-pod's docs/librespot.md). A list row's URI is the
+// op it opens and its Context the argument. A song row is an action "play" whose Context is
+// "<list key> <index>", and a held Play/Pause on it sends its Position, "dlone", with that Context.
+// List keys: "lib" (Songs), "liked" (Liked Songs), "all" (both), "pl:<id>" and "q:<search>".
+
+func info(title, sub string) q2spot.Row { return q2spot.Row{Kind: "info", Title: title, Subtitle: sub} }
+func act(op, title, sub, ctx string) q2spot.Row {
+	return q2spot.Row{Kind: "action", URI: op, Title: title, Subtitle: sub, Context: ctx}
+}
+func list(op, title, sub, ctx string) q2spot.Row {
+	return q2spot.Row{Kind: "list", URI: op, Title: title, Subtitle: sub, Context: ctx}
+}
+
+var searchRow = q2spot.Row{Kind: "search", Title: "Search"}
+
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
+}
+
+func ago(t time.Time) string {
+	switch d := time.Since(t); {
+	case t.IsZero():
+		return "never"
+	case d < 2*time.Minute:
+		return "just now"
+	case d < 2*time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(time.Since(t).Hours()/24))
+}
+
+func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("panic in %s: %v", req.Op, p)
+			r = q2spot.Fail(q2spot.Error, "Something went wrong")
+		}
+	}()
+	switch req.Op {
+	case "menu":
+		return d.menu()
+	case "signin":
+		d.signin.start()
+		return q2spot.Reply{Message: "Press again for the QR code"}
+	case "stop":
+		go func() { time.Sleep(300 * time.Millisecond); d.shutdown(); os.Exit(0) }()
+		return q2spot.Reply{}
+	case "settings":
+		return d.settingsPage()
+	case "fmt", "compat", "reload", "signout":
+		return d.settingsOp(req.Op)
+	case "downloads":
+		return d.dl.page(d.caps())
+	case "dlpause", "dlresume", "dlretry", "dlclear", "dlcancel":
+		return d.dl.op(req.Op)
+	}
+	if !d.signedIn() && req.Op != "search" && req.Op != "play" && req.Op != "shuffle" && req.Op != "dlone" && req.Op != "dlall" {
+		return q2spot.Fail(q2spot.Login, "Sign in first")
+	}
+	switch req.Op {
+	case "songs":
+		return d.trackPage("lib", req.Arg(0))
+	case "liked":
+		return d.trackPage("liked", req.Arg(0))
+	case "playlists":
+		return d.playlistsPage()
+	case "pl":
+		if !yt.ValidPlaylistID(req.Arg(0)) {
+			return q2spot.Fail(q2spot.Bad, "Bad request")
+		}
+		return d.trackPage("pl:"+req.Arg(0), req.Arg(1))
+	case "search":
+		q := strings.TrimSpace(req.Arg(0))
+		if q == "" {
+			return q2spot.Reply{Rows: []q2spot.Row{searchRow}}
+		}
+		return d.trackPage("q:"+q, req.Arg(1))
+	case "play", "shuffle":
+		return d.play(req.Op == "shuffle", req.Arg(0))
+	case "dlone", "dlall":
+		return d.download(req.Op == "dlall", req.Arg(0))
+	}
+	return q2spot.Fail(q2spot.Unsupported, "Update YouTube Music")
+}
+
+func (d *daemon) menu() q2spot.Reply {
+	if !d.signedIn() {
+		d.cardSignIn()
+	}
+	if !d.signedIn() {
+		row := act("signin", "Sign In", "From a phone or computer on this Wi-Fi", "")
+		if d.signin.active() {
+			row = q2spot.Row{Kind: "remote", Title: "Sign In", Subtitle: "Scan the code with your phone"}
+		} else if msg := d.signin.result(); msg != "" {
+			row.Subtitle = msg
+		}
+		return q2spot.Reply{Message: "refresh", Rows: []q2spot.Row{row,
+			info("Or copy cookies.txt to the card's", ".ytmusic folder and open this page again"),
+			searchRow, list("settings", "Settings", "", "")}}
+	}
+	d.signin.stop()
+	lib := d.library()
+	d.mu.Lock()
+	loading, n, lerr := d.loading, d.loadN, d.loadErr
+	d.mu.Unlock()
+	all := everything(lib)
+	shuffleSub := plural(len(all), "song") + " · Songs and Liked"
+	switch {
+	case loading && len(all) == 0:
+		shuffleSub = fmt.Sprintf("Loading your library… %d", n)
+	case lerr != "" && len(all) == 0:
+		shuffleSub = lerr
+	}
+	rows := []q2spot.Row{searchRow,
+		act("shuffle", "Shuffle Everything", shuffleSub, "all 0"),
+		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
+		list("liked", "Liked Songs", plural(len(lib.Liked), "song"), ""),
+		list("playlists", "Playlists", "", ""),
+		list("downloads", "Downloads", d.dl.summary(), ""),
+		list("settings", "Settings", "", "")}
+	if loading {
+		rows[2].Subtitle = fmt.Sprintf("Updating… %d", n)
+		return q2spot.Reply{Message: "refresh", Rows: rows}
+	}
+	if lerr != "" {
+		rows[6].Subtitle = lerr
+	}
+	return q2spot.Reply{Rows: rows}
+}
+
+// cardSignIn takes a cookies.txt (or a pasted Cookie header in it) copied to the app's folder.
+func (d *daemon) cardSignIn() {
+	p := d.path("cookies.txt")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	cookie, err := yt.NormalizeCookie(string(b))
+	if err != nil {
+		d.signin.fail("cookies.txt: " + err.Error())
+		os.Remove(p)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if name, err := d.trySignIn(ctx, auth{Cookie: cookie, AuthUser: "0"}); err != nil {
+		d.signin.fail("cookies.txt: " + errText(err))
+	} else {
+		log.Printf("signed in from cookies.txt as %s", name)
+	}
+	os.Remove(p) // the cookies are in auth.json now, or no good
+}
+
+// trySignIn checks a sign-in with YouTube and saves it; the account's name on success.
+func (d *daemon) trySignIn(ctx context.Context, a auth) (string, error) {
+	c := d.newClient(a)
+	name, err := c.Account(ctx)
+	if err != nil {
+		return "", err
+	}
+	a.Account = name
+	if err := d.setAuth(a); err != nil {
+		return "", err
+	}
+	d.reloadLibrary()
+	return name, nil
+}
+
+// tracks is a list's songs and title: the library's from the cache, a playlist's or a search's
+// fetched (and kept listTTL).
+func (d *daemon) tracks(key string) (string, []yt.Track, error) {
+	lib := d.library()
+	switch key {
+	case "lib":
+		return "Songs", lib.Songs, nil
+	case "liked":
+		return "Liked Songs", lib.Liked, nil
+	case "all":
+		return "Everything", everything(lib), nil
+	}
+	d.mu.Lock()
+	if l, ok := d.lists[key]; ok && time.Since(l.at) < listTTL {
+		d.mu.Unlock()
+		return l.title, l.tracks, nil
+	}
+	c := d.client
+	d.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+	defer cancel()
+	var title string
+	var t []yt.Track
+	var err error
+	switch {
+	case strings.HasPrefix(key, "pl:"):
+		id := key[3:]
+		title = d.playlistTitle(id)
+		t, err = c.PlaylistTracks(ctx, id, 5000, nil)
+	case strings.HasPrefix(key, "q:"):
+		title = key[2:]
+		t, err = c.Search(ctx, key[2:])
+	default:
+		return "", nil, fmt.Errorf("no list %q", key)
+	}
+	if err != nil {
+		d.noteErr(err)
+		return title, nil, err
+	}
+	d.mu.Lock()
+	if len(d.lists) > 30 {
+		d.lists = map[string]*cachedList{}
+	}
+	d.lists[key] = &cachedList{title: title, tracks: t, at: time.Now()}
+	d.mu.Unlock()
+	return title, t, nil
+}
+
+func (d *daemon) playlistTitle(id string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l, ok := d.lists["playlists"]; ok {
+		for _, t := range l.tracks {
+			if t.ID == id {
+				return t.Title
+			}
+		}
+	}
+	if id == "LM" {
+		return "Liked Music"
+	}
+	return "Playlist"
+}
+
+func (d *daemon) playlistsPage() q2spot.Reply {
+	d.mu.Lock()
+	l, ok := d.lists["playlists"]
+	c := d.client
+	d.mu.Unlock()
+	if !ok || time.Since(l.at) > listTTL {
+		ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+		defer cancel()
+		pls, err := c.Playlists(ctx)
+		if err != nil {
+			d.noteErr(err)
+			return q2spot.Fail(q2spot.Error, errText(err))
+		}
+		// kept as tracks: id and title are all the page needs
+		l = &cachedList{at: time.Now()}
+		for _, p := range pls {
+			l.tracks = append(l.tracks, yt.Track{ID: p.ID, Title: p.Title, Artist: p.Subtitle})
+		}
+		d.mu.Lock()
+		d.lists["playlists"] = l
+		d.mu.Unlock()
+	}
+	if len(l.tracks) == 0 {
+		return q2spot.Reply{Rows: []q2spot.Row{info("No playlists", "Make one in YouTube Music")}}
+	}
+	var rows []q2spot.Row
+	for _, p := range l.tracks {
+		rows = append(rows, list("pl", p.Title, p.Artist, p.ID))
+	}
+	return q2spot.Reply{Message: "pages", Rows: rows}
+}
+
+func subtitle(t yt.Track) string {
+	parts := []string{}
+	for _, s := range []string{t.Artist, t.Album} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// trackPage is a list's songs from cursor (a row offset) on, its Shuffle, Play and Download rows
+// first on the first page.
+func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
+	_, tracks, err := d.tracks(key)
+	if err != nil {
+		if cursor != "" {
+			return q2spot.Fail(q2spot.Error, errText(err))
+		}
+		return q2spot.Reply{Rows: []q2spot.Row{info("Couldn't load this list", errText(err))}}
+	}
+	if len(tracks) == 0 {
+		d.mu.Lock()
+		loading := d.loading
+		d.mu.Unlock()
+		if loading && (key == "lib" || key == "liked") {
+			return q2spot.Reply{Message: "refresh", Rows: []q2spot.Row{info("Loading your library…", "")}}
+		}
+		if strings.HasPrefix(key, "q:") {
+			return q2spot.Reply{Rows: []q2spot.Row{searchRow, info("No songs found", "")}}
+		}
+		return q2spot.Reply{Rows: []q2spot.Row{info("No songs here", "")}}
+	}
+	rows := make([]q2spot.Row, len(tracks))
+	for i, t := range tracks {
+		rows[i] = q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: subtitle(t),
+			Context: key + " " + strconv.Itoa(i), Position: "dlone"}
+	}
+	var lead []q2spot.Row
+	if strings.HasPrefix(key, "q:") {
+		lead = append(lead, searchRow)
+	} else {
+		lead = append(lead, act("shuffle", "Shuffle", plural(len(tracks), "song"), key+" 0"))
+	}
+	lead = append(lead, act("play", "Play in Order", "", key+" 0"))
+	if !strings.HasPrefix(key, "q:") {
+		lead = append(lead, act("dlall", "Download All", "To the card, for playing offline", key+" 0"))
+	}
+	return d.paged(lead, rows, cursor)
+}
+
+// Long lists: on Q2 Pod with "window" a window of winRows rows at a time (the firmware fetches its
+// pages itself), else pages with More…. The lead rows are only on the list's first page.
+const (
+	winReply = 45
+	winRows  = 10 * winReply
+)
+
+func (d *daemon) paged(lead, rows []q2spot.Row, cursor string) q2spot.Reply {
+	c := d.caps()
+	off, _ := strconv.Atoi(cursor)
+	off = max(0, min(off, len(rows)))
+	var r q2spot.Reply
+	if off == 0 {
+		r.Rows = append(r.Rows, lead...)
+	}
+	if c.Window && off > 0 && off%winRows == 0 {
+		prev := ""
+		if off > winRows {
+			prev = strconv.Itoa(off - winRows)
+		}
+		r.Rows = append(r.Rows, q2spot.Row{Kind: "page", URI: "prev", Title: "Previous page", Context: prev})
+	}
+	room := q2spot.MaxRows - len(r.Rows) - 1
+	if c.Window {
+		room = min(room, winRows-off%winRows)
+	}
+	end := min(off+room, len(rows))
+	r.Rows = append(r.Rows, rows[off:end]...)
+	if n := fit(r.Rows); n < len(r.Rows) {
+		end -= len(r.Rows) - n
+		r.Rows = r.Rows[:n]
+	}
+	if end < len(rows) {
+		if c.Window && end%winRows == 0 {
+			r.Rows = append(r.Rows, q2spot.Row{Kind: "page", URI: "next", Title: "Next page", Context: strconv.Itoa(end)})
+		} else {
+			r.Cursor = strconv.Itoa(end)
+		}
+	}
+	if c.Pages && r.Cursor != "" {
+		r.Message = "pages"
+	}
+	return r
+}
+
+// fit is how many of rows one reply carries in 64 KiB.
+func fit(rows []q2spot.Row) int {
+	r := q2spot.Reply{Message: strings.Repeat("x", q2spot.MaxMessage), Cursor: "9999999999", Rows: rows}
+	_, kept := r.Encode("99999999999999999999")
+	return max(kept, 1)
+}
+
+// listArg splits "<key> <index>": the index is after the last space, as a search's key may hold
+// spaces (and end in a number).
+func listArg(arg string) (key string, i int, ok bool) {
+	j := strings.LastIndexByte(arg, ' ')
+	if j <= 0 {
+		return "", 0, false
+	}
+	v, err := strconv.Atoi(arg[j+1:])
+	if err != nil || v < 0 {
+		return "", 0, false
+	}
+	return arg[:j], v, true
+}
+
+func (d *daemon) play(shuffle bool, arg string) q2spot.Reply {
+	key, i, ok := listArg(arg)
+	if !ok {
+		return q2spot.Fail(q2spot.Bad, "Bad request")
+	}
+	if !d.caps().URLs {
+		return q2spot.Fail(q2spot.Unsupported, "Needs Q2 Pod 1.7.3 or later")
+	}
+	_, tracks, err := d.tracks(key)
+	if err != nil {
+		return q2spot.Fail(q2spot.Error, errText(err))
+	}
+	if len(tracks) == 0 {
+		return q2spot.Fail(q2spot.Unavailable, "Nothing to play")
+	}
+	if shuffle {
+		tracks = shuffled(tracks)
+		i = 0
+	}
+	if i >= len(tracks) {
+		return q2spot.Fail(q2spot.Unavailable, "Nothing to play")
+	}
+	if err := d.q.start(tracks, i, shuffle); err != nil {
+		return q2spot.Fail(q2spot.Error, errText(err))
+	}
+	if shuffle {
+		if d.caps().Now {
+			return q2spot.Reply{Message: "Shuffling " + plural(len(tracks), "song") + ", on repeat"}
+		}
+		return q2spot.Reply{Message: "Shuffling " + plural(len(tracks), "song")}
+	}
+	return q2spot.Reply{Message: "Playing " + q2spot.Cut(tracks[i].Title, 100)}
+}
+
+func (d *daemon) download(all bool, arg string) q2spot.Reply {
+	key, i, ok := listArg(arg)
+	if !ok {
+		return q2spot.Fail(q2spot.Bad, "Bad request")
+	}
+	title, tracks, err := d.tracks(key)
+	if err != nil {
+		return q2spot.Fail(q2spot.Error, errText(err))
+	}
+	if !all {
+		if i >= len(tracks) {
+			return q2spot.Fail(q2spot.Unavailable, "Nothing to download")
+		}
+		n := d.dl.add([]yt.Track{tracks[i]}, "")
+		if n == 0 {
+			return q2spot.Reply{Message: "Already on the card"}
+		}
+		return q2spot.Reply{Message: "Downloading " + q2spot.Cut(tracks[i].Title, 90)}
+	}
+	playlist := ""
+	if strings.HasPrefix(key, "pl:") || key == "liked" {
+		playlist = title
+	}
+	n := d.dl.add(tracks, playlist)
+	if n == 0 {
+		return q2spot.Reply{Message: "All on the card already"}
+	}
+	return q2spot.Reply{Message: "Downloading " + plural(n, "song")}
+}
+
+func (d *daemon) settingsPage() q2spot.Reply {
+	s := d.settings()
+	d.mu.Lock()
+	a, lib := d.au, d.lib
+	d.mu.Unlock()
+	format := "AAC (m4a)"
+	if s.Format == "opus" {
+		format = "Opus (WebM)"
+	}
+	compat := "Off"
+	if s.Compat {
+		compat = "On: AAC through the Q2's ffmpeg, no seeking"
+	}
+	rows := []q2spot.Row{act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, "")}
+	if a.Cookie != "" {
+		rows = append(rows, act("reload", "Refresh Library", plural(len(everything(lib)), "song")+" · "+ago(lib.At), ""),
+			act("signout", "Sign Out", a.Account, ""))
+	}
+	rows = append(rows, info("Version", version))
+	return q2spot.Reply{Rows: rows}
+}
+
+func (d *daemon) settingsOp(op string) q2spot.Reply {
+	s := d.settings()
+	switch op {
+	case "fmt":
+		if s.Format == "opus" {
+			s.Format = "m4a"
+		} else {
+			s.Format = "opus"
+		}
+		d.saveSettings(s)
+		return q2spot.Reply{Message: "Applies to the next songs you play"}
+	case "compat":
+		s.Compat = !s.Compat
+		d.saveSettings(s)
+		return q2spot.Reply{Message: "Applies to the next songs you play"}
+	case "reload":
+		if !d.signedIn() {
+			return q2spot.Fail(q2spot.Login, "Sign in first")
+		}
+		d.reloadLibrary()
+		return q2spot.Reply{Message: "Refreshing your library"}
+	case "signout":
+		d.mu.Lock()
+		second := time.Since(d.signout) < 5*time.Second
+		d.signout = time.Now()
+		d.mu.Unlock()
+		if !second {
+			return q2spot.Reply{Message: "Press again to sign out"}
+		}
+		d.setAuth(auth{})
+		return q2spot.Reply{Message: "Signed out"}
+	}
+	return q2spot.Reply{}
+}
