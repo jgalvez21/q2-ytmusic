@@ -1,0 +1,10 @@
+q2-ytmusic
+MIT License (see LICENSE).
+
+internal/q2spot, internal/q2, internal/qr and internal/tlsroots, and the launcher, build.sh and
+package.py in contrib/shanlingq2, come from q2-subsonic (https://github.com/andsuor/q2-subsonic,
+Copyright (c) 2026 the q2-subsonic authors) and q2-filebrowser
+(https://github.com/group-a-study/q2-filebrowser, Copyright (c) 2026 the q2-filebrowser authors),
+MIT License.
+
+internal/tlsroots/cacert.pem is the Mozilla CA certificate bundle as extracted by curl (MPL-2.0).
