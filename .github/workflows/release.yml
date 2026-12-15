@@ -1,0 +1,43 @@
+name: Release
+# Pushing a tag vX.Y builds the card files and publishes them as the release's ZIP (what Q2 Pod's
+# App Store installs), with contrib/notes/vX.Y.md as the notes.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (vX.Y); made on the branch if missing'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+      - name: Test
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Build
+        run: sh contrib/shanlingq2/build.sh target/shanlingq2
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          notes=contrib/notes/$TAG.md
+          [ -f "$notes" ] || echo "q2-ytmusic $TAG" > "$notes"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" target/shanlingq2/q2-ytmusic-*.zip --clobber
+          else
+            gh release create "$TAG" target/shanlingq2/q2-ytmusic-*.zip --target "$GITHUB_SHA" --title "$TAG" --notes-file "$notes"
+          fi
