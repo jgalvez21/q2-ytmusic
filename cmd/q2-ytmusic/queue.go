@@ -74,6 +74,7 @@ type queuer struct {
 	chunked bool // the queue is longer than one chunk, or repeats: follow .now to go on
 	repeat  bool // a shuffle: when every song has played, shuffle them all again and go on
 	rounds  int
+	from    int // the song pressed, for the song menu without .now
 	thumbs  map[string]string
 	ended   time.Time // when the chunk's last song was seen to stop
 }
@@ -87,7 +88,7 @@ func (q *queuer) nowFile() string  { return filepath.Join(q.d.tmp, "q2-"+appID+"
 func (q *queuer) start(tracks []yt.Track, from int, repeat bool) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.all, q.repeat, q.rounds = tracks, repeat, 1
+	q.all, q.repeat, q.rounds, q.from = tracks, repeat, 1, from
 	q.thumbs = make(map[string]string, len(tracks))
 	for _, t := range tracks {
 		if t.Thumb != "" {

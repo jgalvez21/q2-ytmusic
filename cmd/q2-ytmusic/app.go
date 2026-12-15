@@ -26,7 +26,7 @@ const (
 
 // caps are the words of /tmp/q2-addon.caps this app uses (q2-pod's docs/internals.md#card-apps).
 type caps struct {
-	Pages, Window, Progress, Library, URLs, Fav, Now, Wake, WifiHold, Art bool
+	Pages, Window, Progress, Library, URLs, Fav, Now, Wake, WifiHold, Art, Field bool
 }
 
 func readCaps(path string) caps {
@@ -54,6 +54,8 @@ func readCaps(path string) caps {
 			c.WifiHold = true
 		case "art":
 			c.Art = true
+		case "field":
+			c.Field = true
 		}
 	}
 	return c
@@ -105,6 +107,7 @@ type daemon struct {
 	stateKV  map[string]map[string]string
 	state    *q2.State
 	likedSet map[string]bool
+	inLib    map[string]bool // library changes made here since the library was fetched
 
 	signin *signin
 	dl     *downloader

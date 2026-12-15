@@ -11,6 +11,11 @@ Deezer and Jellyfin, and it does the following:
 - **Downloads.** Hold Play/Pause on a song to save it to the card, or use **Download All** on a list.
   Files are tagged M4A in `YouTube Music/<Artist>/<Album>/`, the Q2's library scans them in, and a
   downloaded playlist also becomes a playlist on the Q2.
+- **Song menu.** Now Playing's ⋯ opens the playing song's page: Save to or Remove from Library,
+  Like, Add to Playlist… (or a New Playlist with it) and Download.
+- **Search → Library.** Hold Play/Pause on a search result to save it to your library.
+- **New Playlist.** On Playlists, typed with the Q2's own keyboard. Playlists you make on a computer
+  or phone show up here by themselves.
 - **Hearts.** Tapping the heart in Now Playing likes or un-likes the song on YouTube Music.
 
 Needs Q2 Pod 2.0 or later (1.7.3 or later for streaming). Without the `now` feature, shuffle can't
@@ -18,7 +23,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.0-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.1-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**.
 
 ## Sign in (once)

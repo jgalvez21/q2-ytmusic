@@ -43,6 +43,8 @@ func ytTrack(n int) map[string]any {
 	}}
 }
 
+var gotFeedback, created, added []string
+
 func songByte(i int64) byte { return byte(i*7 + i/251) }
 
 // fakeYT is YouTube Music's API, its player and googlevideo, enough for the app.
@@ -103,6 +105,32 @@ func fakeYT(t *testing.T) *httptest.Server {
 			out = map[string]any{"playabilityStatus": map[string]any{"status": "OK"}, "streamingData": map[string]any{"adaptiveFormats": []any{
 				map[string]any{"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "contentLength": strconv.Itoa(songSize),
 					"url": fmt.Sprintf("%s/video/%s?expire=%d", srv.URL, id, time.Now().Add(6*time.Hour).Unix())}}}}
+		case ep == "search":
+			tr := ytTrack(9000)
+			tr["musicResponsiveListItemRenderer"].(map[string]any)["menu"] = map[string]any{"menuRenderer": map[string]any{"items": []any{
+				map[string]any{"toggleMenuServiceItemRenderer": map[string]any{"defaultIcon": map[string]any{"iconType": "BOOKMARK_BORDER"},
+					"defaultServiceEndpoint": map[string]any{"feedbackEndpoint": map[string]any{"feedbackToken": "ADD9000"}},
+					"toggledServiceEndpoint": map[string]any{"feedbackEndpoint": map[string]any{"feedbackToken": "REM9000"}}}}}}}
+			out = map[string]any{"contents": map[string]any{"musicShelfRenderer": map[string]any{"contents": []any{tr}}}}
+		case ep == "feedback":
+			gotFeedback = append(gotFeedback, body["feedbackTokens"].([]any)[0].(string))
+			out = map[string]any{"feedbackResponses": []any{map[string]any{"isProcessed": true}}}
+		case ep == "browse" && body["browseId"] == "FEmusic_liked_playlists":
+			two := func(id, t string) map[string]any {
+				return map[string]any{"musicTwoRowItemRenderer": map[string]any{"title": map[string]any{"runs": []any{map[string]any{"text": t}}},
+					"navigationEndpoint": map[string]any{"browseEndpoint": map[string]any{"browseId": id}}}}
+			}
+			items := []any{two("VLLM", "Liked Music"), two("VLPLroad", "Road Trip")}
+			for _, n := range created {
+				items = append(items, two("VLPL"+n, n))
+			}
+			out = map[string]any{"contents": map[string]any{"gridRenderer": map[string]any{"items": items}}}
+		case ep == "playlist/create":
+			created = append(created, body["title"].(string))
+			out = map[string]any{"playlistId": "PL" + body["title"].(string)}
+		case ep == "browse/edit_playlist":
+			added = append(added, body["playlistId"].(string))
+			out = map[string]any{"status": "STATUS_SUCCEEDED"}
 		case ep == "like/like" || ep == "like/removelike":
 			out = map[string]any{}
 		default:
@@ -393,5 +421,47 @@ func TestSignedOutMenu(t *testing.T) {
 	}
 	if rep := r.do("songs"); rep.Status != q2spot.Login {
 		t.Errorf("songs signed out: %+v", rep)
+	}
+}
+
+func TestSongMenuLibraryAndPlaylists(t *testing.T) {
+	gotFeedback, created, added = nil, nil, nil
+	r := newRig(t, "urls now fav field")
+	r.signIn()
+	res := r.do("search", "found")
+	song := res.Rows[2]
+	if song.Position != "save" || song.Context != "q:found 0" {
+		t.Fatalf("search row %+v", song)
+	}
+	if rep := r.do("save", song.Context); rep.Message != "Saved to your library" || len(gotFeedback) != 1 || gotFeedback[0] != "ADD9000" {
+		t.Fatalf("save: %+v %v", rep, gotFeedback)
+	}
+	if rep := r.do("save", song.Context); rep.Message != "Already in your library" {
+		t.Errorf("save twice: %+v", rep)
+	}
+	r.do("play", song.Context)
+	page := r.do("npsong")
+	if page.Rows[0].Title != "Song number 9000 with a fairly long title for size" || page.Rows[1].Title != "Remove from Library" {
+		t.Fatalf("song page %+v", page.Rows)
+	}
+	if rep := r.do("lib", vid(9000)); rep.Message != "Removed from your library" || gotFeedback[1] != "REM9000" {
+		t.Errorf("remove: %+v %v", rep, gotFeedback)
+	}
+	pls := r.do("playlists")
+	if pls.Rows[0].Kind != "field" || pls.Rows[0].URI != "newpl" {
+		t.Fatalf("playlists %+v", pls.Rows)
+	}
+	if rep := r.do("newpl", "Gym"); len(created) != 1 || rep.Rows[len(rep.Rows)-1].Title != "Gym" {
+		t.Errorf("new playlist: %v %+v", created, rep.Rows)
+	}
+	add := r.do("addto", vid(9000))
+	if add.Rows[0].Kind != "field" || add.Rows[0].Context != vid(9000) || add.Rows[1].Title != "Road Trip" {
+		t.Fatalf("add to %+v", add.Rows)
+	}
+	if rep := r.do("addpl", add.Rows[1].Context); rep.Message != "Added to Road Trip" || added[0] != "PLroad" {
+		t.Errorf("addpl %+v %v", rep, added)
+	}
+	if rep := r.do("newpl", vid(9000), "Night"); len(created) != 2 || rep.Rows[0].Kind != "field" {
+		t.Errorf("new playlist with a song: %v %+v", created, rep)
 	}
 }

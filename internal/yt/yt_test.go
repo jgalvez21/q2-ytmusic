@@ -290,3 +290,57 @@ func TestCoverURL(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLibraryTokensAndWrites(t *testing.T) {
+	menuItem := func(icon string, toggled bool) map[string]any {
+		return map[string]any{"menuRenderer": map[string]any{"items": []any{map[string]any{"toggleMenuServiceItemRenderer": map[string]any{
+			"defaultIcon": map[string]any{"iconType": icon}, "isToggled": toggled,
+			"defaultServiceEndpoint": map[string]any{"feedbackEndpoint": map[string]any{"feedbackToken": "DEF"}},
+			"toggledServiceEndpoint": map[string]any{"feedbackEndpoint": map[string]any{"feedbackToken": "TOG"}}}}}}}
+	}
+	out := track(id(1), "Out", "A", "B", "1:00", true)
+	out["musicResponsiveListItemRenderer"].(map[string]any)["menu"] = menuItem("BOOKMARK_BORDER", false)
+	in := track(id(2), "In", "A", "B", "1:00", true)
+	in["musicResponsiveListItemRenderer"].(map[string]any)["menu"] = menuItem("BOOKMARK", false)
+	var bodies []map[string]any
+	var eps []string
+	_, c := newFake(t, func(ep string, body map[string]any, _ *http.Request) any {
+		eps, bodies = append(eps, ep), append(bodies, body)
+		switch ep {
+		case "search":
+			return shelf(out, in)
+		case "playlist/create":
+			return map[string]any{"playlistId": "PLnew"}
+		case "browse/edit_playlist":
+			return map[string]any{"status": "STATUS_SUCCEEDED"}
+		case "feedback":
+			return map[string]any{"feedbackResponses": []any{map[string]any{"isProcessed": true}}}
+		}
+		return 404
+	})
+	got, err := c.Search(context.Background(), "x")
+	if err != nil || len(got) != 2 {
+		t.Fatal(got, err)
+	}
+	if got[0].InLib || got[0].LibAdd != "DEF" || got[0].LibRemove != "TOG" {
+		t.Errorf("not in library: %+v", got[0])
+	}
+	if !got[1].InLib || got[1].LibAdd != "TOG" || got[1].LibRemove != "DEF" {
+		t.Errorf("in library: %+v", got[1])
+	}
+	if err := c.Feedback(context.Background(), "DEF"); err != nil {
+		t.Error(err)
+	}
+	if pl, err := c.CreatePlaylist(context.Background(), "Road", []string{id(1)}); err != nil || pl != "PLnew" {
+		t.Error(pl, err)
+	}
+	if err := c.AddToPlaylist(context.Background(), "PLnew", id(2)); err != nil {
+		t.Error(err)
+	}
+	b, _ := json.Marshal(bodies[1:])
+	for _, want := range []string{`"feedbackTokens":["DEF"]`, `"privacyStatus":"PRIVATE"`, `"title":"Road"`, `"addedVideoId":"` + id(2) + `"`, `"playlistId":"PLnew"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("no %s in %s", want, b)
+		}
+	}
+}

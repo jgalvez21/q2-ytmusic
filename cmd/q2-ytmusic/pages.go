@@ -74,7 +74,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 	case "dlpause", "dlresume", "dlretry", "dlclear", "dlcancel":
 		return d.dl.op(req.Op)
 	}
-	if !d.signedIn() && req.Op != "search" && req.Op != "play" && req.Op != "shuffle" && req.Op != "dlone" && req.Op != "dlall" {
+	if !d.signedIn() && req.Op != "search" && req.Op != "play" && req.Op != "shuffle" && req.Op != "dlone" && req.Op != "dlall" && req.Op != "dlid" {
 		return q2spot.Fail(q2spot.Login, "Sign in first")
 	}
 	switch req.Op {
@@ -99,6 +99,8 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 		return d.play(req.Op == "shuffle", req.Arg(0))
 	case "dlone", "dlall":
 		return d.download(req.Op == "dlall", req.Arg(0))
+	case "npsong", "song", "lib", "like", "addto", "addpl", "newpl", "save", "dlid":
+		return d.songOp(req)
 	}
 	return q2spot.Fail(q2spot.Unsupported, "Update YouTube Music")
 }
@@ -250,36 +252,49 @@ func (d *daemon) playlistTitle(id string) string {
 	return "Playlist"
 }
 
-func (d *daemon) playlistsPage() q2spot.Reply {
+// playlists is the library's playlists (kept as tracks: id, title and subtitle are all the pages
+// need), fetched again after listTTL or once a playlist was made.
+func (d *daemon) playlists() ([]yt.Track, error) {
 	d.mu.Lock()
 	l, ok := d.lists["playlists"]
 	c := d.client
 	d.mu.Unlock()
-	if !ok || time.Since(l.at) > listTTL {
-		ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
-		defer cancel()
-		pls, err := c.Playlists(ctx)
-		if err != nil {
-			d.noteErr(err)
-			return q2spot.Fail(q2spot.Error, errText(err))
-		}
-		// kept as tracks: id and title are all the page needs
-		l = &cachedList{at: time.Now()}
-		for _, p := range pls {
-			l.tracks = append(l.tracks, yt.Track{ID: p.ID, Title: p.Title, Artist: p.Subtitle})
-		}
-		d.mu.Lock()
-		d.lists["playlists"] = l
-		d.mu.Unlock()
+	if ok && time.Since(l.at) < listTTL {
+		return l.tracks, nil
 	}
-	if len(l.tracks) == 0 {
-		return q2spot.Reply{Rows: []q2spot.Row{info("No playlists", "Make one in YouTube Music")}}
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+	defer cancel()
+	pls, err := c.Playlists(ctx)
+	if err != nil {
+		d.noteErr(err)
+		return nil, err
+	}
+	l = &cachedList{at: time.Now()}
+	for _, p := range pls {
+		l.tracks = append(l.tracks, yt.Track{ID: p.ID, Title: p.Title, Artist: p.Subtitle})
+	}
+	d.mu.Lock()
+	d.lists["playlists"] = l
+	d.mu.Unlock()
+	return l.tracks, nil
+}
+
+func (d *daemon) playlistsPage() q2spot.Reply {
+	pls, err := d.playlists()
+	if err != nil {
+		return q2spot.Fail(q2spot.Error, errText(err))
 	}
 	var rows []q2spot.Row
-	for _, p := range l.tracks {
+	if d.caps().Field {
+		rows = append(rows, q2spot.Row{Kind: "field", URI: "newpl", Title: "New Playlist", Subtitle: "Type its name"})
+	}
+	if len(pls) == 0 {
+		rows = append(rows, info("No playlists yet", "Make one here or in YouTube Music"))
+	}
+	for _, p := range pls {
 		rows = append(rows, list("pl", p.Title, p.Artist, p.ID))
 	}
-	return q2spot.Reply{Message: "pages", Rows: rows}
+	return q2spot.Reply{Rows: rows}
 }
 
 func subtitle(t yt.Track) string {
@@ -314,10 +329,15 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 		}
 		return q2spot.Reply{Rows: []q2spot.Row{info("No songs here", "")}}
 	}
+	// a held Play/Pause downloads a song of the library's lists, and saves a found one to the library
+	hold := "dlone"
+	if strings.HasPrefix(key, "q:") {
+		hold = "save"
+	}
 	rows := make([]q2spot.Row, len(tracks))
 	for i, t := range tracks {
 		rows[i] = q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: subtitle(t),
-			Context: key + " " + strconv.Itoa(i), Position: "dlone"}
+			Context: key + " " + strconv.Itoa(i), Position: hold}
 	}
 	var lead []q2spot.Row
 	if strings.HasPrefix(key, "q:") {

@@ -2,6 +2,7 @@ package yt
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -16,6 +17,11 @@ type Track struct {
 	Album   string `json:"al,omitempty"`
 	Thumb   string `json:"th,omitempty"`
 	Seconds int    `json:"s,omitempty"`
+	// The library's feedback tokens for the song, when the list's menu had them, and whether it
+	// is in the library.
+	LibAdd    string `json:"la,omitempty"`
+	LibRemove string `json:"lr,omitempty"`
+	InLib     bool   `json:"il,omitempty"`
 }
 
 // Playlist is a playlist in the library.
@@ -131,7 +137,28 @@ func parseTrack(r map[string]any) (Track, bool) {
 		}
 	}
 	t.Thumb = lastThumb(get(r, "thumbnail", "musicThumbnailRenderer", "thumbnail"))
+	libraryTokens(r["menu"], &t)
 	return t, t.Title != ""
+}
+
+// libraryTokens reads a row's Save to Library / Remove from Library menu item (ytmusicapi's
+// parse_song_library_status): which icon shows says which of its two tokens adds.
+func libraryTokens(menu any, t *Track) {
+	walk(menu, func(m map[string]any) bool {
+		it := asMap(m["toggleMenuServiceItemRenderer"])
+		if it == nil {
+			return true
+		}
+		tok := func(ep string) string { return str(it, ep, "feedbackEndpoint", "feedbackToken") }
+		toggled := get(it, "isToggled") == true
+		switch str(it, "defaultIcon", "iconType") {
+		case "BOOKMARK_BORDER", "LIBRARY_ADD":
+			t.LibAdd, t.LibRemove, t.InLib = tok("defaultServiceEndpoint"), tok("toggledServiceEndpoint"), toggled
+		case "BOOKMARK", "LIBRARY_SAVED", "LIBRARY_REMOVE":
+			t.LibAdd, t.LibRemove, t.InLib = tok("toggledServiceEndpoint"), tok("defaultServiceEndpoint"), !toggled
+		}
+		return false
+	})
 }
 
 // page is one answer's songs, playlists and where the list goes on.
@@ -325,6 +352,50 @@ func (c *Client) Like(ctx context.Context, id string, on bool) error {
 	}
 	_, err := c.music(ctx, ep, map[string]any{"target": map[string]any{"videoId": id}}, "")
 	return err
+}
+
+// Feedback sends a library feedback token (Save to Library, Remove from Library).
+func (c *Client) Feedback(ctx context.Context, token string) error {
+	resp, err := c.music(ctx, "feedback", map[string]any{"feedbackTokens": []any{token}}, "")
+	if err != nil {
+		return err
+	}
+	for _, r := range asList(get(resp, "feedbackResponses")) {
+		if get(r, "isProcessed") == false {
+			return errors.New("YouTube Music didn't take the change")
+		}
+	}
+	return nil
+}
+
+// CreatePlaylist makes a private playlist named title, holding videoIDs; its id.
+func (c *Client) CreatePlaylist(ctx context.Context, title string, videoIDs []string) (string, error) {
+	body := map[string]any{"title": title, "description": "", "privacyStatus": "PRIVATE"}
+	if len(videoIDs) > 0 {
+		body["videoIds"] = videoIDs
+	}
+	resp, err := c.music(ctx, "playlist/create", body, "")
+	if err != nil {
+		return "", err
+	}
+	id := str(resp, "playlistId")
+	if id == "" {
+		return "", errors.New("YouTube Music made no playlist")
+	}
+	return id, nil
+}
+
+// AddToPlaylist adds a song to the end of a playlist, unless it is there already.
+func (c *Client) AddToPlaylist(ctx context.Context, playlistID, videoID string) error {
+	resp, err := c.music(ctx, "browse/edit_playlist", map[string]any{"playlistId": playlistID,
+		"actions": []any{map[string]any{"action": "ACTION_ADD_VIDEO", "addedVideoId": videoID, "dedupeOption": "DEDUPE_OPTION_SKIP"}}}, "")
+	if err != nil {
+		return err
+	}
+	if st := str(resp, "status"); st != "" && st != "STATUS_SUCCEEDED" {
+		return errors.New("YouTube Music didn't add it: " + st)
+	}
+	return nil
 }
 
 // ValidID is whether s can be a videoId, so nothing else reaches a URL.
