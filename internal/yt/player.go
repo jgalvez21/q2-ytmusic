@@ -215,6 +215,9 @@ func (c *Client) Fetch(ctx context.Context, s Stream, start, end int64) (*http.R
 // YouTube's player API once.
 type Streams struct {
 	C *Client
+	// Premium, when set, is tried first: the 256 kbps stream (ResolvePremium). Any error from it
+	// falls back to C.Resolve, so a song always plays.
+	Premium func(ctx context.Context, videoID string) (Stream, error)
 
 	mu    sync.Mutex
 	cache map[string]Stream
@@ -247,7 +250,14 @@ func (s *Streams) Get(ctx context.Context, videoID, format string) (Stream, erro
 		w := make(chan struct{})
 		s.wait[key] = w
 		s.mu.Unlock()
-		st, err := s.C.Resolve(ctx, videoID, format)
+		var st Stream
+		var err error = ErrNoPlayer
+		if s.Premium != nil {
+			st, err = s.Premium(ctx, videoID)
+		}
+		if err != nil {
+			st, err = s.C.Resolve(ctx, videoID, format)
+		}
 		s.mu.Lock()
 		delete(s.wait, key)
 		close(w)

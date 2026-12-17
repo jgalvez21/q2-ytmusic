@@ -8,3 +8,9 @@ Copyright (c) 2026 the q2-subsonic authors) and q2-filebrowser
 MIT License.
 
 internal/tlsroots/cacert.pem is the Mozilla CA certificate bundle as extracted by curl (MPL-2.0).
+
+The card's qjs is QuickJS-ng v0.18.0 (https://github.com/quickjs-ng/quickjs, Copyright (c)
+2017-2026 Fabrice Bellard, Charlie Gordon, Ben Noordhuis and Saúl Ibarra Corretgé), MIT License,
+built unmodified by contrib/qjs/build-qjs.sh; its licence is contrib/qjs/LICENSE.quickjs-ng.
+Q2 Sync prepares the YouTube player for it with yt-dlp's EJS (Unlicense); no YouTube code is in
+this repository or its releases.

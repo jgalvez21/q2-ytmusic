@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,6 +46,27 @@ func ytTrack(n int) map[string]any {
 
 var gotFeedback, created, added []string
 
+// The TV client's answers (premium.go): whether it offers 256k, what it was asked, what googlevideo saw.
+var (
+	tvPremium    bool
+	tvPlayers    []string
+	videoQueries []url.Values
+	premiumS     = strings.Repeat("0123456789abcdef", 7)[:107]
+)
+
+func str(v any, path ...string) string { return fmt.Sprint(get(v, path...)) }
+
+func get(v any, path ...string) any {
+	for _, k := range path {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[k]
+	}
+	return v
+}
+
 func songByte(i int64) byte { return byte(i*7 + i/251) }
 
 // fakeYT is YouTube Music's API, its player and googlevideo, enough for the app.
@@ -52,6 +74,7 @@ func fakeYT(t *testing.T) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/video/") {
+			videoQueries = append(videoQueries, r.URL.Query())
 			rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
 			a, b, _ := strings.Cut(rng, "-")
 			s, _ := strconv.ParseInt(a, 10, 64)
@@ -100,6 +123,18 @@ func fakeYT(t *testing.T) *httptest.Server {
 				to, next = libSize, ""
 			}
 			out = map[string]any{"onResponseReceivedActions": []any{map[string]any{"appendContinuationItemsAction": map[string]any{"continuationItems": page(from, to, next)}}}}
+		case ep == "player" && str(body, "context", "client", "clientName") == "TVHTML5":
+			id := body["videoId"].(string)
+			sts, _ := get(body, "playbackContext", "contentPlaybackContext", "signatureTimestamp").(float64)
+			tvPlayers = append(tvPlayers, strconv.FormatInt(int64(sts), 10))
+			if !tvPremium {
+				out = map[string]any{"playabilityStatus": map[string]any{"status": "OK"}, "streamingData": map[string]any{"adaptiveFormats": []any{}}}
+				break
+			}
+			cipher := url.Values{"s": {premiumS}, "sp": {"sig"},
+				"url": {fmt.Sprintf("%s/video/%s?expire=%d&itag=141&n=rYKKd90cGmViBQaX", srv.URL, id, time.Now().Add(6*time.Hour).Unix())}}
+			out = map[string]any{"playabilityStatus": map[string]any{"status": "OK"}, "streamingData": map[string]any{"adaptiveFormats": []any{
+				map[string]any{"itag": 141, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 260000, "contentLength": strconv.Itoa(songSize), "signatureCipher": cipher.Encode()}}}}
 		case ep == "player":
 			id := body["videoId"].(string)
 			out = map[string]any{"playabilityStatus": map[string]any{"status": "OK"}, "streamingData": map[string]any{"adaptiveFormats": []any{
@@ -464,4 +499,87 @@ func TestSongMenuLibraryAndPlaylists(t *testing.T) {
 	if rep := r.do("newpl", vid(9000), "Night"); len(created) != 2 || rep.Rows[0].Kind != "field" {
 		t.Errorf("new playlist with a song: %v %+v", created, rep)
 	}
+}
+
+// TestPremiumAudio plays a song at 256 kbps: the TV client's scrambled URL solved by the real
+// solver (QuickJS, serve.js and a compiled player from Q2YTM_SOLVER, as TestSolverQuickJS), and
+// falls back to 128k when the account isn't Premium or the player is missing or wrong.
+func TestPremiumAudio(t *testing.T) {
+	solverDir := os.Getenv("Q2YTM_SOLVER")
+	if solverDir == "" {
+		t.Skip("Q2YTM_SOLVER not set")
+	}
+	tvPremium, tvPlayers, videoQueries = true, nil, nil
+	defer func() { tvPremium = false }()
+	r := newRig(t, "urls")
+	r.signIn()
+	if got := r.d.prem.status(); !strings.Contains(got, "Q2 Sync") {
+		t.Errorf("no player yet: %q", got)
+	}
+	relay := httptest.NewServer(http.HandlerFunc(r.d.serveRelay))
+	defer relay.Close()
+	get128 := func(id string) {
+		res, err := http.Get(relay.URL + "/s/" + id + ".m4a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+	}
+	// no player: 128k, the TV client never asked
+	get128(vid(1))
+	if len(tvPlayers) != 0 {
+		t.Errorf("TV asked without a player: %v", tvPlayers)
+	}
+	// a player for another QuickJS: refused, 128k
+	pdir := filepath.Join(r.dir, "player")
+	os.MkdirAll(pdir, 0o755)
+	copyTo := func(src, dst string) {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(dst, b, 0o755)
+	}
+	copyTo(filepath.Join(solverDir, "player.qbc"), filepath.Join(pdir, "player.qbc"))
+	copyTo(filepath.Join(solverDir, "qjs"), filepath.Join(r.dir, "qjs"))
+	copyTo(filepath.Join(solverDir, "serve.js"), filepath.Join(r.dir, "serve.js"))
+	writePJ := func(qjs string) {
+		os.WriteFile(filepath.Join(pdir, "player.json"), []byte(`{"id":"c271e571","variant":"tcl","sts":20740001,"made":"`+
+			time.Now().UTC().Format(time.RFC3339)+`","qjs":"`+qjs+`","ejs":"0.9.0"}`), 0o644)
+	}
+	writePJ("quickjs-ng 0.1.0")
+	if got := r.d.prem.status(); !strings.Contains(got, "made for quickjs-ng 0.1.0") {
+		t.Errorf("wrong QuickJS: %q", got)
+	}
+	// the right player: 256k, the URL solved
+	writePJ(qjsVersion)
+	future := time.Now().Add(time.Second)
+	os.Chtimes(filepath.Join(pdir, "player.json"), future, future)
+	videoQueries = nil
+	res, err := http.Get(relay.URL + "/s/" + vid(2) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	if n != songSize || len(tvPlayers) == 0 || tvPlayers[len(tvPlayers)-1] != "20740001" {
+		t.Fatalf("%d bytes, TV asked %v", n, tvPlayers)
+	}
+	q := videoQueries[0]
+	if q.Get("itag") != "141" || q.Get("n") == "" || q.Get("n") == "rYKKd90cGmViBQaX" || len(q.Get("sig")) < 80 || q.Get("sig") == premiumS {
+		t.Errorf("googlevideo got %v", q)
+	}
+	if got := r.d.prem.status(); !strings.HasPrefix(got, "256 kbps · player c271e571") {
+		t.Errorf("status %q", got)
+	}
+	// not Premium: 128k, and the TV client isn't asked again for a while
+	tvPremium = false
+	asked := len(tvPlayers)
+	get128(vid(3))
+	get128(vid(4))
+	if len(tvPlayers) != asked+1 || !strings.Contains(r.d.prem.status(), "Premium?") {
+		t.Errorf("TV asked %d more times; status %q", len(tvPlayers)-asked, r.d.prem.status())
+	}
+	r.d.prem.stop()
 }

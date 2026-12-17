@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
@@ -77,6 +78,7 @@ type queuer struct {
 	from    int // the song pressed, for the song menu without .now
 	thumbs  map[string]string
 	ended   time.Time // when the chunk's last song was seen to stop
+	fetched string    // the song whose stream was last fetched ahead
 }
 
 func (q *queuer) urlsFile() string { return filepath.Join(q.d.tmp, "q2-"+appID+".urls") }
@@ -153,6 +155,44 @@ func (q *queuer) writeChunk(lo, from int) error {
 	return nil
 }
 
+// prefetch resolves the song after the one playing, once per song. Called with q.mu held.
+func (q *queuer) prefetch() {
+	b, err := os.ReadFile(q.nowFile())
+	if err != nil {
+		return
+	}
+	f := strings.Split(strings.TrimSpace(string(b)), "\t")
+	if len(f) < 3 || f[0] != q.seq || f[2] != "playing" {
+		return
+	}
+	n, err := strconv.Atoi(f[1])
+	if err != nil {
+		return
+	}
+	i := q.lo + n + 1
+	if i >= q.hi || i >= len(q.all) {
+		return
+	}
+	id := q.all[i].ID
+	if id == q.fetched {
+		return
+	}
+	q.fetched = id
+	s := q.d.settings()
+	format := "m4a"
+	if s.Format == "opus" && !s.Compat {
+		format = "opus"
+	}
+	_, streams := q.d.yt()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := streams.Get(ctx, id, format); err != nil {
+			log.Printf("prefetch %s: %v", id, err)
+		}
+	}()
+}
+
 // thumbs of the queue playing, in /tmp so the relay finds the covers after a restart (wake).
 func (q *queuer) saveThumbs() {
 	var b strings.Builder
@@ -181,10 +221,13 @@ func (q *queuer) thumb(id string) string {
 	return ""
 }
 
-// tick follows .now: once a chunked queue's last song has stopped, the next chunk plays.
+// tick follows .now: it gets the next song's stream ready while one plays (so it starts at once,
+// its 256 kbps challenges already solved), and once a chunked queue's last song has stopped, the
+// next chunk plays.
 func (q *queuer) tick() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.prefetch()
 	if !q.chunked {
 		return
 	}

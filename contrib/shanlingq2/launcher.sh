@@ -22,7 +22,7 @@ dir=$2
     # A TERM keeps a crash for the next start: a crash loop stopped from the Q2 is when it matters.
     # An app that hasn't ended 2 s after its TERM is killed, so the loop is gone within the 3 s Q2
     # Pod waits (addon.c's AWAY_MS).
-    trap '[ -n "$child" ] && kill -TERM $child 2>/dev/null && { (sleep 2; kill -KILL $child) 2>/dev/null & w=$!; wait $child; kill $w 2>/dev/null; }; rm -f $pid /tmp/q2-ytmusic.bin /tmp/q2-ytmusic.run /tmp/q2-ytmusic.err; rm -rf /tmp/q2-ytmusic.art; exit 0' TERM INT
+    trap '[ -n "$child" ] && kill -TERM $child 2>/dev/null && { (sleep 2; kill -KILL $child) 2>/dev/null & w=$!; wait $child; kill $w 2>/dev/null; }; rm -f $pid /tmp/q2-ytmusic.bin /tmp/q2-ytmusic.run /tmp/q2-ytmusic.err; rm -rf /tmp/q2-ytmusic.art /tmp/q2-ytmusic.solver; exit 0' TERM INT
     delay=5
     while :; do
         /tmp/q2-ytmusic.bin -dir "$dir" 2>/tmp/q2-ytmusic.err &
@@ -36,6 +36,6 @@ dir=$2
         [ $delay -lt 60 ] && delay=$((delay * 2))
     done
     rm -f $pid /tmp/q2-ytmusic.bin /tmp/q2-ytmusic.run /tmp/q2-ytmusic.err /tmp/q2-ytmusic.crash
-    rm -rf /tmp/q2-ytmusic.art # the covers: an app that was killed left them
+    rm -rf /tmp/q2-ytmusic.art /tmp/q2-ytmusic.solver # the covers: an app that was killed left them
 ) </dev/null >/dev/null 2>&1 &
 echo $! > $pid

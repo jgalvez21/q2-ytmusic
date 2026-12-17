@@ -65,7 +65,11 @@ func readCaps(path string) caps {
 type settings struct {
 	Format string `json:"format"` // "m4a" (AAC) or "opus" for streaming
 	Compat bool   `json:"compat"` // stream as ADTS AAC through the Q2's ffmpeg
+	// Premium is the 256 kbps stream for a Premium account (premium.go); nil is on.
+	Premium *bool `json:"premium,omitempty"`
 }
+
+func (s settings) premiumOn() bool { return s.Premium == nil || *s.Premium }
 
 // auth is the saved sign-in, auth.json on the card (readable by the app alone).
 type auth struct {
@@ -110,6 +114,7 @@ type daemon struct {
 	inLib    map[string]bool // library changes made here since the library was fetched
 
 	signin *signin
+	prem   *premium
 	dl     *downloader
 	q      *queuer
 	stop   chan struct{}
@@ -128,6 +133,7 @@ func newDaemon(dir, card, tmp string) *daemon {
 	}
 	readJSON(d.path("auth.json"), &d.au)
 	readJSON(d.path("library.json"), &d.lib)
+	d.prem = &premium{d: d}
 	d.rebuildClient()
 	d.signin = &signin{d: d}
 	d.dl = newDownloader(d)
@@ -148,7 +154,7 @@ func (d *daemon) rebuildClient() {
 		c.Players = p
 	}
 	d.client = c
-	d.streams = &yt.Streams{C: c}
+	d.streams = &yt.Streams{C: c, Premium: d.prem.resolve}
 	d.likedSet = map[string]bool{}
 	for _, t := range d.lib.Liked {
 		d.likedSet[t.ID] = true

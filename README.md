@@ -17,13 +17,16 @@ Deezer and Jellyfin, and it does the following:
 - **New Playlist.** On Playlists, typed with the Q2's own keyboard. Playlists you make on a computer
   or phone show up here by themselves.
 - **Hearts.** Tapping the heart in Now Playing likes or un-likes the song on YouTube Music.
+- **Premium Audio.** With YouTube Music Premium, songs stream as 256 kbps AAC instead of 128 kbps,
+  played by the Q2 itself. It needs [Q2 Sync](https://github.com/jgalvez21/q2-sync) on a Windows PC
+  to prepare YouTube's player for the card (see below).
 
 Needs Q2 Pod 2.0 or later (1.7.3 or later for streaming). Without the `now` feature, shuffle can't
 continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.1-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.2-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**.
 
 ## Sign in (once)
@@ -41,8 +44,30 @@ in the card's `.ytmusic` folder, then open the app. The file is read and then de
 
 The sign-in is kept in `.ytmusic/auth.json` on the card. **Settings → Sign Out** removes it.
 
+## Premium Audio (256 kbps)
+
+YouTube gives 256 kbps AAC (itag 141) only to Premium accounts, and only through clients that run
+YouTube's player JavaScript to unscramble each stream address. The Q2 has 128 MB of memory, too
+little to prepare that player itself (about 160 MB), so the work is split:
+
+1. **On the PC, Q2 Sync** downloads YouTube's current TV player, prepares it with yt-dlp's EJS and
+   compiles it to QuickJS bytecode, then checks it gives the same answers as the original. It
+   writes `.ytmusic/player/player.qbc` and `player.json` to the card. With **Update automatically**
+   on it does this after every sync, and only when YouTube has changed the player.
+2. **On the Q2**, the app runs that bytecode in its own QuickJS (`qjs`, about 17 MB while playing,
+   stopped after 15 idle minutes), asks YouTube's TV client for the song with your sign-in, and
+   unscrambles the 256k address. The next song is prepared while the current one plays.
+
+**Settings → Premium Audio** turns it on or off and shows its state: 256 kbps with the player's
+date, or why it's on 128k (no player yet, the account isn't Premium, YouTube changed the player).
+Whenever 256k isn't available a song plays at 128 kbps as before, so nothing stops playing. When
+YouTube changes its player, songs drop to 128k until Q2 Sync updates the card again.
+
+The player stays on your card: it isn't in this repository or its releases.
+
 ## Settings
 
+- **Premium Audio**: 256 kbps with Premium (above). On by default once Q2 Sync has prepared a player.
 - **Stream Format**: AAC (m4a, default) or Opus (WebM).
 - **Compatibility Mode**: if songs show but stay silent, this repackages the audio as plain AAC
   through the Q2's ffmpeg. Seeking doesn't work in this mode.
@@ -68,7 +93,16 @@ go test ./...
 contrib/shanlingq2/build.sh target/shanlingq2   # static Go for MIPS32 LE, softfloat, nan2008 marked
 ```
 
+The build also compiles QuickJS-ng v0.18.0 for the Q2 with Zig (`pip install ziglang==0.17.1`), from
+the pinned release (`contrib/qjs/build-qjs.sh`). The same script builds the WebAssembly QuickJS that
+Q2 Sync uses (`build-qjs.sh wasm`): both must be the same version, since bytecode is only read by
+the QuickJS that wrote it. Both builds are reproducible byte for byte.
+
+To run the solver tests, put `qjs` (`build-qjs.sh host`), `solver/serve.js`, a compiled
+`player.qbc` and its `answers.json` in a folder and set `Q2YTM_SOLVER` to it.
+
 ## Credits
 
 `internal/q2spot`, `internal/q2`, `internal/qr`, `internal/tlsroots` and the launcher, packaging and
-build scripts come from q2-subsonic / q2-filebrowser (MIT). See NOTICE.
+build scripts come from q2-subsonic / q2-filebrowser (MIT). The card's `qjs` is QuickJS-ng (MIT), and
+the player is prepared by yt-dlp's EJS (Unlicense) in Q2 Sync. See NOTICE.

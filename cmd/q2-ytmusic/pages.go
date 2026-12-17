@@ -67,7 +67,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 		return q2spot.Reply{}
 	case "settings":
 		return d.settingsPage()
-	case "fmt", "compat", "reload", "signout":
+	case "fmt", "compat", "premium", "reload", "signout":
 		return d.settingsOp(req.Op)
 	case "downloads":
 		return d.dl.page(d.caps())
@@ -495,7 +495,8 @@ func (d *daemon) settingsPage() q2spot.Reply {
 	if s.Compat {
 		compat = "On: AAC through the Q2's ffmpeg, no seeking"
 	}
-	rows := []q2spot.Row{act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, "")}
+	rows := []q2spot.Row{act("premium", "Premium Audio", d.prem.status(), ""),
+		act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, "")}
 	if a.Cookie != "" {
 		rows = append(rows, act("reload", "Refresh Library", plural(len(everything(lib)), "song")+" · "+ago(lib.At), ""),
 			act("signout", "Sign Out", a.Account, ""))
@@ -515,6 +516,15 @@ func (d *daemon) settingsOp(op string) q2spot.Reply {
 		}
 		d.saveSettings(s)
 		return q2spot.Reply{Message: "Applies to the next songs you play"}
+	case "premium":
+		on := !s.premiumOn()
+		s.Premium = &on
+		d.saveSettings(s)
+		if !on {
+			d.prem.stop()
+			return q2spot.Reply{Message: "Premium Audio off: 128 kbps from the next song"}
+		}
+		return q2spot.Reply{Message: "Premium Audio on: 256 kbps from the next song"}
 	case "compat":
 		s.Compat = !s.Compat
 		d.saveSettings(s)

@@ -18,7 +18,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.1"
+const version = "q2-v1.2"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
@@ -53,6 +53,7 @@ func (d *daemon) shutdown() {
 		close(d.stop)
 	}
 	d.signin.stop()
+	d.prem.stop()
 	d.dl.mu.Lock()
 	if d.dl.cancel != nil {
 		d.dl.cancel()
