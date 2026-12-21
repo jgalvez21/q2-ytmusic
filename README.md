@@ -106,3 +106,11 @@ To run the solver tests, put `qjs` (`build-qjs.sh host`), `solver/serve.js`, a c
 `internal/q2spot`, `internal/q2`, `internal/qr`, `internal/tlsroots` and the launcher, packaging and
 build scripts come from q2-subsonic / q2-filebrowser (MIT). The card's `qjs` is QuickJS-ng (MIT), and
 the player is prepared by yt-dlp's EJS (Unlicense) in Q2 Sync. See NOTICE.
+
+## Sponsor
+
+If YouTube Music for Q2 Pod is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/jgalvez21). ♥
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
