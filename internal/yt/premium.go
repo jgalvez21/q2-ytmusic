@@ -113,10 +113,7 @@ func (c *Client) ResolvePremium(ctx context.Context, solver Challenger, p Premiu
 	if c.pageID != "" {
 		h.Set("X-Goog-PageId", c.pageID)
 	}
-	if v := c.visitorID(); v != "" {
-		h.Set("X-Goog-Visitor-Id", v)
-	}
-	resp, err := c.postJSON(ctx, c.YTBase+"/youtubei/v1/player?prettyPrint=false", h, body, "player")
+	resp, err := c.askPlayer(ctx, h, body, true)
 	if err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && (ae.HTTP == 401 || ae.HTTP == 403) {

@@ -120,14 +120,10 @@ func (c *Client) resolveWith(ctx context.Context, p Player, videoID, format stri
 	h.Set("Origin", ytOrigin)
 	h.Set("X-YouTube-Client-Name", strconv.Itoa(p.ID))
 	h.Set("X-YouTube-Client-Version", p.Version)
-	if v := c.visitorID(); v != "" {
-		h.Set("X-Goog-Visitor-Id", v)
-	}
-	resp, err := c.postJSON(ctx, c.YTBase+"/youtubei/v1/player?prettyPrint=false", h, body, "player")
+	resp, err := c.askPlayer(ctx, h, body, false)
 	if err != nil {
 		return Stream{}, err
 	}
-	c.learnVisitor(resp)
 	if st := str(resp, "playabilityStatus", "status"); st != "OK" {
 		why := str(resp, "playabilityStatus", "reason")
 		if why == "" {

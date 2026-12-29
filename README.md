@@ -32,7 +32,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.3.1-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.3.2-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**. When updating from 1.3 or older, turn
 the Q2 off and on first; later versions start by themselves once the music stops.
 

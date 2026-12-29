@@ -199,6 +199,8 @@ func fakeYT(t *testing.T) *httptest.Server {
 			out = map[string]any{"status": "STATUS_SUCCEEDED"}
 		case ep == "like/like" || ep == "like/removelike":
 			out = map[string]any{}
+		case ep == "visitor_id":
+			out = map[string]any{"responseContext": map[string]any{"visitorData": "V"}}
 		default:
 			t.Errorf("fake YouTube: %s %v", ep, body)
 			w.WriteHeader(404)

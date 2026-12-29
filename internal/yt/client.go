@@ -64,7 +64,9 @@ type Client struct {
 	MusicBase, YTBase string
 
 	mu      sync.Mutex
-	visitor string // X-Goog-Visitor-Id, learned from any answer
+	visitor string // X-Goog-Visitor-Id, learned from any signed-in answer
+	// the one of the players asked without the sign-in: the account's must not stand in for it
+	anonVisitor string
 }
 
 // New is a client signed in with cookie (a Cookie header, "" for none).
@@ -128,6 +130,58 @@ func (c *Client) authorization(origin string) string {
 }
 
 func (c *Client) visitorID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.visitor }
+
+// isBotCheck is YouTube asking to "sign in to confirm you're not a bot". It asks nearly every player
+// request without a visitor id, and now and then one with (seen December 2026).
+func isBotCheck(resp map[string]any) bool {
+	return str(resp, "playabilityStatus", "status") == "LOGIN_REQUIRED" &&
+		strings.Contains(str(resp, "playabilityStatus", "reason"), "not a bot")
+}
+
+// visitorFor is the visitor id for a player request, asked of YouTube when there is none yet or
+// fresh wants another; "" when it can't be had.
+func (c *Client) visitorFor(ctx context.Context, signedIn, fresh bool) string {
+	c.mu.Lock()
+	v := c.anonVisitor
+	if signedIn {
+		v = c.visitor
+	}
+	c.mu.Unlock()
+	if v != "" && !fresh {
+		return v
+	}
+	asker := c
+	if !signedIn {
+		asker = c.anonymous()
+	}
+	resp, err := asker.music(ctx, "visitor_id", map[string]any{}, "")
+	if err != nil {
+		return v
+	}
+	if n := str(resp, "responseContext", "visitorData"); n != "" {
+		v = n
+		if !signedIn { // a signed-in answer's is learned by music
+			c.mu.Lock()
+			c.anonVisitor = v
+			c.mu.Unlock()
+		}
+	}
+	return v
+}
+
+// askPlayer sends a player request, again when YouTube takes it for a bot's: once as it was, then
+// with a new visitor id.
+func (c *Client) askPlayer(ctx context.Context, h http.Header, body any, signedIn bool) (map[string]any, error) {
+	for try := 0; ; try++ {
+		if v := c.visitorFor(ctx, signedIn, try == 2); v != "" {
+			h.Set("X-Goog-Visitor-Id", v)
+		}
+		resp, err := c.postJSON(ctx, c.YTBase+"/youtubei/v1/player?prettyPrint=false", h, body, "player")
+		if err != nil || !isBotCheck(resp) || try == 2 {
+			return resp, err
+		}
+	}
+}
 
 func (c *Client) learnVisitor(resp map[string]any) {
 	if v := str(resp, "responseContext", "visitorData"); v != "" {
