@@ -17,7 +17,8 @@ import (
 // The Q2's YouTube Music page over Q2SPOT/1 (q2-pod's docs/librespot.md). A list row's URI is the
 // op it opens and its Context the argument. A song row is an action "play" whose Context is
 // "<list key> <index>", and a held Play/Pause on it sends its Position, "dlone", with that Context.
-// List keys: "lib" (Songs), "liked" (Liked Songs), "pl:<id>" and "q:<search>".
+// List keys: "lib" (Songs), "liked" (Liked Songs), "pl:<id>", "al:<id>" (an
+// album), "sh:<shelf>" (a shelf's songs, explore.go) and "q:<search>".
 
 func info(title, sub string) q2spot.Row { return q2spot.Row{Kind: "info", Title: title, Subtitle: sub} }
 func act(op, title, sub, ctx string) q2spot.Row {
@@ -90,6 +91,19 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 			return q2spot.Fail(q2spot.Bad, "Bad request")
 		}
 		return d.trackPage("pl:"+req.Arg(0), req.Arg(1))
+	case "home":
+		return d.browsePage(yt.HomeID, req.Arg(0))
+	case "explore":
+		return d.browsePage(yt.ExploreID, req.Arg(0))
+	case "page":
+		return d.browsePage(req.Arg(0), req.Arg(1))
+	case "shelf":
+		return d.shelfPage(req.Arg(0), req.Arg(1))
+	case "album":
+		if !yt.ValidPage(req.Arg(0), "") {
+			return q2spot.Fail(q2spot.Bad, "Bad request")
+		}
+		return d.trackPage("al:"+req.Arg(0), req.Arg(1))
 	case "search":
 		q := strings.TrimSpace(req.Arg(0))
 		if q == "" {
@@ -139,6 +153,8 @@ func (d *daemon) menu() q2spot.Reply {
 	// Search second: as the first row, the firmware shows it only as a small glass in the title bar
 	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, "lib 0"),
 		searchRow,
+		list("home", "Home", "Picked for you", ""),
+		list("explore", "Explore", "New releases, charts, moods & genres", ""),
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
 		list("liked", "Liked Songs", plural(len(lib.Liked), "song"), ""),
 		list("playlists", "Playlists", "", ""),
@@ -146,17 +162,17 @@ func (d *daemon) menu() q2spot.Reply {
 		list("settings", "Settings", "", "")}
 	if loading {
 		if onLiked {
-			rows[3].Subtitle = fmt.Sprintf("Updating… %d", n)
+			rows[5].Subtitle = fmt.Sprintf("Updating… %d", n)
 		} else {
-			rows[2].Subtitle = fmt.Sprintf("Updating… %d", n)
+			rows[4].Subtitle = fmt.Sprintf("Updating… %d", n)
 			if lib.At.IsZero() && len(lib.Liked) == 0 {
-				rows[3].Subtitle = "After Songs"
+				rows[5].Subtitle = "After Songs"
 			}
 		}
 		return q2spot.Reply{Message: "refresh", Rows: rows}
 	}
 	if lerr != "" {
-		rows[6].Subtitle = lerr
+		rows[8].Subtitle = lerr
 	}
 	return q2spot.Reply{Rows: rows}
 }
@@ -222,6 +238,9 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 	case "liked":
 		return "Liked Songs", lib.Liked, nil
 	}
+	if strings.HasPrefix(key, "sh:") {
+		return d.shelfTracks(key[3:])
+	}
 	d.mu.Lock()
 	if l, ok := d.lists[key]; ok && time.Since(l.at) < listTTL {
 		d.mu.Unlock()
@@ -239,6 +258,16 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 		id := key[3:]
 		title = d.playlistTitle(id)
 		t, err = c.PlaylistTracks(ctx, id, 5000, nil)
+		if errors.Is(err, yt.ErrSignedOut) { // a public one opens without the sign-in
+			if pub, perr := c.Anonymous().PlaylistTracks(ctx, id, 5000, nil); perr == nil && len(pub) > 0 {
+				t, err = pub, nil
+			}
+		}
+	case strings.HasPrefix(key, "al:"):
+		title, t, err = c.AlbumTracks(ctx, key[3:])
+		if errors.Is(err, yt.ErrSignedOut) {
+			title, t, err = c.Anonymous().AlbumTracks(ctx, key[3:])
+		}
 	case strings.HasPrefix(key, "q:"):
 		title = key[2:]
 		t, err = c.Search(ctx, key[2:])
@@ -270,6 +299,9 @@ func (d *daemon) playlistTitle(id string) string {
 	}
 	if id == "LM" {
 		return "Liked Music"
+	}
+	if t := d.names[id]; t != "" {
+		return t
 	}
 	return "Playlist"
 }
@@ -356,25 +388,13 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 	if strings.HasPrefix(key, "q:") {
 		hold = "save"
 	}
-	mine := map[string]bool{}
+	var mine map[string]bool
 	if hold == "save" {
-		d.mu.Lock()
-		for _, t := range d.lib.Songs {
-			mine[t.ID] = true
-		}
-		for id, in := range d.inLib {
-			mine[id] = in
-		}
-		d.mu.Unlock()
+		mine = d.librarySet()
 	}
 	rows := make([]q2spot.Row, len(tracks))
 	for i, t := range tracks {
-		sub := subtitle(t)
-		if mine[t.ID] {
-			sub = "In your library · " + sub
-		}
-		rows[i] = q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: sub,
-			Context: key + " " + strconv.Itoa(i), Position: hold}
+		rows[i] = songRow(key, i, t, hold, mine)
 	}
 	var lead []q2spot.Row
 	if strings.HasPrefix(key, "q:") {

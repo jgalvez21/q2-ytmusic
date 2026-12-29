@@ -157,6 +157,11 @@ func (c *Client) musicContext() map[string]any {
 // music posts body to music.youtube.com's InnerTube endpoint ep, signed in when the client is.
 // query is added to the URL ("ctoken=…&continuation=…&type=next" for an old-style next page).
 func (c *Client) music(ctx context.Context, ep string, body map[string]any, query string) (map[string]any, error) {
+	return c.ask(ctx, ep, body, query, decodeWhole)
+}
+
+// ask is music with the answer read by decode.
+func (c *Client) ask(ctx context.Context, ep string, body map[string]any, query string, decode decoder) (map[string]any, error) {
 	body["context"] = c.musicContext()
 	u := c.MusicBase + "/youtubei/v1/" + ep + "?prettyPrint=false"
 	if query != "" {
@@ -180,7 +185,7 @@ func (c *Client) music(ctx context.Context, ep string, body map[string]any, quer
 			h.Set("X-Goog-PageId", c.pageID)
 		}
 	}
-	resp, err := c.postJSON(ctx, u, h, body, ep)
+	resp, err := c.postDecoded(ctx, u, h, body, ep, decode)
 	if err != nil {
 		var ae *APIError
 		if c.SignedIn() && errors.As(err, &ae) && (ae.HTTP == 401 || ae.HTTP == 403) {
@@ -193,6 +198,22 @@ func (c *Client) music(ctx context.Context, ep string, body map[string]any, quer
 }
 
 func (c *Client) postJSON(ctx context.Context, u string, h http.Header, body any, ep string) (map[string]any, error) {
+	return c.postDecoded(ctx, u, h, body, ep, decodeWhole)
+}
+
+type decoder func(io.Reader) (map[string]any, error)
+
+func decodeWhole(r io.Reader) (map[string]any, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	err = json.Unmarshal(data, &out)
+	return out, err
+}
+
+func (c *Client) postDecoded(ctx context.Context, u string, h http.Header, body any, ep string, decode decoder) (map[string]any, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -208,12 +229,7 @@ func (c *Client) postJSON(ctx context.Context, u string, h http.Header, body any
 		return nil, err
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]any
-	jerr := json.Unmarshal(data, &out)
+	out, jerr := decode(io.LimitReader(res.Body, maxBody))
 	if res.StatusCode != 200 {
 		return nil, &APIError{Endpoint: ep, HTTP: res.StatusCode, Msg: str(out, "error", "message")}
 	}

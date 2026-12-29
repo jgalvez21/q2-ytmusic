@@ -44,6 +44,21 @@ func ytTrack(n int) map[string]any {
 	}}
 }
 
+func ytTwoRow(title, id, params string) map[string]any {
+	return map[string]any{"musicTwoRowItemRenderer": map[string]any{"title": map[string]any{"runs": []any{map[string]any{"text": title}}},
+		"navigationEndpoint": map[string]any{"browseEndpoint": map[string]any{"browseId": id, "params": params}}}}
+}
+
+// ytShelf is a titled shelf; with chartsMore its More button opens the charts.
+func ytShelf(title, chartsMore string, items ...any) map[string]any {
+	h := map[string]any{"title": map[string]any{"runs": []any{map[string]any{"text": title}}}}
+	if chartsMore != "" {
+		h["moreContentButton"] = map[string]any{"buttonRenderer": map[string]any{"navigationEndpoint": map[string]any{
+			"browseEndpoint": map[string]any{"browseId": "FEmusic_charts", "params": chartsMore}}}}
+	}
+	return map[string]any{"musicCarouselShelfRenderer": map[string]any{"header": map[string]any{"musicCarouselShelfBasicHeaderRenderer": h}, "contents": items}}
+}
+
 var gotFeedback, created, added []string
 
 // The TV client's answers (premium.go): whether it offers 256k, what it was asked, what googlevideo saw.
@@ -115,6 +130,22 @@ func fakeYT(t *testing.T) *httptest.Server {
 		case ep == "browse" && body["browseId"] == "VLLM":
 			// Liked: 50 songs, half of them in the library too
 			out = map[string]any{"responseContext": in, "contents": map[string]any{"musicPlaylistShelfRenderer": map[string]any{"contents": page(libSize-25, libSize+25, "")}}}
+		case ep == "browse" && body["browseId"] == "FEmusic_home":
+			out = map[string]any{"responseContext": in, "contents": []any{
+				ytShelf("Quick picks | 100%", "", page(8000, 8030, "")...),
+				ytShelf("Listen again", "", ytTwoRow("An Album", "MPREb_a", ""), ytTwoRow("A Mix", "VLRDTMAKmix", ""), ytTrack(8100))}}
+		case ep == "browse" && body["browseId"] == "FEmusic_explore":
+			nav := map[string]any{"musicNavigationButtonRenderer": map[string]any{"buttonText": map[string]any{"runs": []any{map[string]any{"text": "Charts"}}},
+				"clickCommand": map[string]any{"browseEndpoint": map[string]any{"browseId": "FEmusic_charts", "params": "ab%3D"}}}}
+			out = map[string]any{"responseContext": in, "contents": []any{map[string]any{"gridRenderer": map[string]any{"items": []any{nav}}},
+				ytShelf("Charts again", "ab%3D", ytTwoRow("Top 100", "VLPLtop", "")), ytShelf("Trending", "", ytTrack(8200))}}
+		case ep == "browse" && body["browseId"] == "FEmusic_charts":
+			if body["params"] != "ab%3D" {
+				t.Errorf("charts asked with %v", body["params"])
+			}
+			out = map[string]any{"responseContext": in, "contents": []any{ytShelf("Charts", "", ytTwoRow("Top 100", "VLPLtop", ""))}}
+		case ep == "browse" && (body["browseId"] == "MPREb_a" || body["browseId"] == "VLRDTMAKmix"):
+			out = map[string]any{"responseContext": in, "contents": map[string]any{"musicShelfRenderer": map[string]any{"contents": page(8300, 8310, "")}}}
 		case ep == "browse" && body["continuation"] != nil:
 			tok := body["continuation"].(string)
 			from, _ := strconv.Atoi(strings.TrimPrefix(tok, "lib:"))
@@ -594,9 +625,9 @@ func TestLoadingCounts(t *testing.T) {
 	r.d.mu.Lock()
 	r.d.loading, r.d.loadLiked, r.d.loadN = true, true, 40
 	r.d.mu.Unlock()
-	rows := r.do("menu").Rows
-	if rows[2].Subtitle != "3200 songs" || rows[3].Subtitle != "Updating… 40" {
-		t.Fatalf("Songs %q, Liked Songs %q", rows[2].Subtitle, rows[3].Subtitle)
+	rows := r.do("menu").Rows[4:] // after the shuffle, Search, Home and Explore
+	if rows[0].Title != "Songs" || rows[0].Subtitle != "3200 songs" || rows[1].Subtitle != "Updating… 40" {
+		t.Fatalf("Songs %q, Liked Songs %q", rows[0].Subtitle, rows[1].Subtitle)
 	}
 }
 

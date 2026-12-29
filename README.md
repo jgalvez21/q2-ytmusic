@@ -7,6 +7,10 @@ Deezer and Jellyfin, and it does the following:
   limit. When a round ends it reshuffles and keeps playing (on repeat). Shuffle on Liked Songs or any
   playlist works the same way.
 - **Songs, Liked Songs, Playlists and Search.** Press a song to play that list from it.
+- **Home and Explore.** Home is your account's own: Listen again, Quick picks, mixes and what else
+  YouTube Music picks for you. Explore has new releases, charts, moods and genres, and what's trending.
+  Albums, playlists and artists open from both. Hold Play/Pause on a song of a shelf to save it to
+  your library. Podcasts are left out.
 - **Search by artist or title.** An artist's name lists that artist's songs only; a title, the official
   releases with that name. Karaoke, tributes and covers that say so are left out.
 - **Streaming** through the Q2's own player, with seeking, covers and Now Playing.
@@ -100,6 +104,9 @@ The build also compiles QuickJS-ng v0.18.0 for the Q2 with Zig (`pip install zig
 the pinned release (`contrib/qjs/build-qjs.sh`). The same script builds the WebAssembly QuickJS that
 Q2 Sync uses (`build-qjs.sh wasm`): both must be the same version, since bytecode is only read by
 the QuickJS that wrote it. Both builds are reproducible byte for byte.
+
+`Q2YTM_LIVE=1 go test ./internal/yt -run Live -v` opens Explore and Home on the real YouTube Music,
+without an account.
 
 To run the solver tests, put `qjs` (`build-qjs.sh host`), `solver/serve.js`, a compiled
 `player.qbc` and its `answers.json` in a folder and set `Q2YTM_SOLVER` to it.

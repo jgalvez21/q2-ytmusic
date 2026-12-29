@@ -111,7 +111,9 @@ type daemon struct {
 	loadLiked bool   // Songs is in, Liked Songs is being fetched
 	loadErr   string // the last fetch's failure
 	lists     map[string]*cachedList
-	signout   time.Time // Sign Out pressed once: a second press within 5 s signs out
+	pages     map[string]*cachedPage // Home, Explore and what they lead to (explore.go)
+	names     map[string]string      // the playlists those showed, by id
+	signout   time.Time              // Sign Out pressed once: a second press within 5 s signs out
 	stateKV   map[string]map[string]string
 	state     *q2.State
 	likedSet  map[string]bool
@@ -208,6 +210,7 @@ func (d *daemon) setAuth(a auth) error {
 		d.lib = libCache{}
 		d.lists = map[string]*cachedList{}
 	}
+	d.pages = nil // another account's Home
 	d.rebuildClient()
 	d.mu.Unlock()
 	if a.Cookie == "" {
