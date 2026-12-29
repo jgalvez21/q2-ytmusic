@@ -214,8 +214,12 @@ func (d *daemon) songPage(t yt.Track) q2spot.Reply {
 		dl = info("On the card", "In "+musicFolder)
 	}
 	d.dl.mu.Unlock()
-	return q2spot.Reply{Rows: []q2spot.Row{info(t.Title, subtitle(t)), lib, like,
-		list("addto", "Add to Playlist…", "", t.ID), dl}}
+	rows := []q2spot.Row{info(t.Title, subtitle(t)), lib, like,
+		list("addto", "Add to Playlist…", "", t.ID), dl}
+	if q, ok := d.quality.of(t.ID); ok {
+		rows = append(rows, info("Received: "+q.String(), q.measured(t.Seconds)))
+	}
+	return q2spot.Reply{Rows: rows}
 }
 
 // setLibrary saves the song to the library or takes it out, with the list's token for it.

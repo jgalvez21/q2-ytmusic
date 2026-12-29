@@ -27,9 +27,9 @@ cp "$ROOT/solver/serve.js" "$R/serve.js"
 { cat "$ROOT/NOTICE"; printf '\n\nqjs is QuickJS-ng v0.18.0 (https://github.com/quickjs-ng/quickjs):\n\n'
   cat "$ROOT/contrib/qjs/LICENSE.quickjs-ng"; } > "$R/LICENSES.txt"
 cp "$HERE/launcher.sh" "$R/run"
-cp "$HERE/q2app" "$HERE/icon.png" "$HERE/icon-40.png" "$R/"
+cp "$HERE/q2app" "$HERE/icon.png" "$HERE/icon-40.png" "$HERE"/bar-*.png "$R/"
 chmod 755 "$R/q2-$APP" "$R/run" "$R/qjs"
 chmod 644 "$R/serve.js" "$R/LICENSES.txt"
-chmod 644 "$R/q2app" "$R/icon.png" "$R/icon-40.png"
+chmod 644 "$R/q2app" "$R/icon.png" "$R/icon-40.png" "$R"/bar-*.png
 rm -f "$OUT"/q2-$APP-*.zip
 python3 -I "$HERE/package.py" "$R" "$OUT/q2-$APP-$VERSION-$SHA.zip"

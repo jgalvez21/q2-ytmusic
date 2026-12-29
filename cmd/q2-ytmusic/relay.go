@@ -258,7 +258,7 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	if r.Method == "HEAD" {
 		return
 	}
-	n := int64(firstRange)
+	n, told := int64(firstRange), false
 	for pos := start; pos <= end; n = songRange {
 		if buf.Len() == 0 {
 			if err := d.fetchRange(ctx, &st, size, id, format, pos, min(pos+n-1, end), &buf); err != nil {
@@ -272,6 +272,10 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 		pos += int64(buf.Len())
 		if _, err := w.Write(buf.Bytes()); err != nil {
 			return // the player hung up: a seek, the next song
+		}
+		if !told {
+			told = true
+			d.quality.note(id, st, size)
 		}
 		buf.Reset()
 	}
