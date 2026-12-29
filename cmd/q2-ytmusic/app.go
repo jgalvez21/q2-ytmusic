@@ -87,6 +87,9 @@ type libCache struct {
 	Liked []yt.Track `json:"liked"`
 }
 
+// cardRetry is how long a cookies.txt that couldn't be checked waits for another try.
+var cardRetry = 10 * time.Second
+
 type cachedList struct {
 	title  string
 	tracks []yt.Track
@@ -113,6 +116,8 @@ type daemon struct {
 	state     *q2.State
 	likedSet  map[string]bool
 	inLib     map[string]bool // library changes made here since the library was fetched
+
+	cardTry time.Time // when cookies.txt last failed for want of a network
 
 	signin *signin
 	prem   *premium

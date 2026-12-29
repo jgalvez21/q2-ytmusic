@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -167,6 +168,12 @@ func (d *daemon) cardSignIn() {
 	if err != nil {
 		return
 	}
+	d.mu.Lock()
+	wait := time.Since(d.cardTry) < cardRetry // the menu asks every 2 s
+	d.mu.Unlock()
+	if wait {
+		return
+	}
 	cookie, err := yt.NormalizeCookie(string(b))
 	if err != nil {
 		d.signin.fail("cookies.txt: " + err.Error())
@@ -176,6 +183,13 @@ func (d *daemon) cardSignIn() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if name, err := d.trySignIn(ctx, auth{Cookie: cookie, AuthUser: "0"}); err != nil {
+		if !errors.Is(err, yt.ErrSignedOut) { // no Wi-Fi yet, say: the cookies may be good, so they stay
+			d.mu.Lock()
+			d.cardTry = time.Now()
+			d.mu.Unlock()
+			d.signin.fail("Trying again soon: " + errText(err))
+			return
+		}
 		d.signin.fail("cookies.txt: " + errText(err))
 	} else {
 		log.Printf("signed in from cookies.txt as %s", name)

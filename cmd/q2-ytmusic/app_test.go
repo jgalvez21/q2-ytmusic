@@ -599,3 +599,28 @@ func TestLoadingCounts(t *testing.T) {
 		t.Fatalf("Songs %q, Liked Songs %q", rows[2].Subtitle, rows[3].Subtitle)
 	}
 }
+
+// cookies.txt (Q2 Sync's sign-in) stays on the card when the network fails, goes once YouTube
+// answered, whether it took it or not.
+func TestCookiesFileKeptWithoutNetwork(t *testing.T) {
+	r := newRig(t, "urls")
+	good := apiBase
+	apiBase = "http://127.0.0.1:1" // nothing answers there
+	r.d.rebuildClient()
+	p := filepath.Join(r.dir, "cookies.txt")
+	os.WriteFile(p, []byte("SAPISID=abc; SID=z"), 0o644)
+	r.do("menu")
+	if _, err := os.Stat(p); err != nil || r.d.signedIn() {
+		t.Fatalf("cookies.txt gone without a network (%v)", err)
+	}
+	r.d.cardTry = time.Time{}
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }))
+	defer refuse.Close()
+	apiBase = refuse.URL
+	r.do("menu")
+	if _, err := os.Stat(p); err == nil {
+		t.Fatal("cookies.txt that YouTube refused is still there")
+	}
+	apiBase = good
+	r.signIn()
+}
