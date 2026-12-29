@@ -583,3 +583,16 @@ func TestPremiumAudio(t *testing.T) {
 	}
 	r.d.prem.stop()
 }
+
+// While the library loads each list counts its own songs: those in both aren't counted twice.
+func TestLoadingCounts(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	r.d.mu.Lock()
+	r.d.loading, r.d.loadLiked, r.d.loadN = true, true, 40
+	r.d.mu.Unlock()
+	rows := r.do("menu").Rows
+	if rows[2].Subtitle != "3200 songs" || rows[3].Subtitle != "Updating… 40" {
+		t.Fatalf("Songs %q, Liked Songs %q", rows[2].Subtitle, rows[3].Subtitle)
+	}
+}

@@ -97,21 +97,22 @@ type daemon struct {
 	dir, card, tmp string
 	http           *http.Client
 
-	mu       sync.Mutex
-	set      settings
-	au       auth
-	client   *yt.Client
-	streams  *yt.Streams
-	lib      libCache
-	loading  bool   // the library is being fetched
-	loadN    int    // songs fetched so far
-	loadErr  string // the last fetch's failure
-	lists    map[string]*cachedList
-	signout  time.Time // Sign Out pressed once: a second press within 5 s signs out
-	stateKV  map[string]map[string]string
-	state    *q2.State
-	likedSet map[string]bool
-	inLib    map[string]bool // library changes made here since the library was fetched
+	mu        sync.Mutex
+	set       settings
+	au        auth
+	client    *yt.Client
+	streams   *yt.Streams
+	lib       libCache
+	loading   bool   // the library is being fetched
+	loadN     int    // of Songs or, with loadLiked, of Liked Songs: fetched so far
+	loadLiked bool   // Songs is in, Liked Songs is being fetched
+	loadErr   string // the last fetch's failure
+	lists     map[string]*cachedList
+	signout   time.Time // Sign Out pressed once: a second press within 5 s signs out
+	stateKV   map[string]map[string]string
+	state     *q2.State
+	likedSet  map[string]bool
+	inLib     map[string]bool // library changes made here since the library was fetched
 
 	signin *signin
 	prem   *premium
@@ -260,19 +261,20 @@ func (d *daemon) reloadLibrary() {
 		d.mu.Unlock()
 		return
 	}
-	d.loading, d.loadN, d.loadErr = true, 0, ""
+	d.loading, d.loadN, d.loadLiked, d.loadErr = true, 0, false, ""
 	c := d.client
 	d.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		progress := func(base int) func(int) {
-			return func(n int) { d.mu.Lock(); d.loadN = base + n; d.mu.Unlock() }
+		// each list counts its own: most liked songs are in Songs too, and would count twice
+		progress := func(liked bool) func(int) {
+			return func(n int) { d.mu.Lock(); d.loadN, d.loadLiked = n, liked; d.mu.Unlock() }
 		}
-		songs, err := c.LibrarySongs(ctx, 0, progress(0))
+		songs, err := c.LibrarySongs(ctx, 0, progress(false))
 		var liked []yt.Track
 		if err == nil {
-			liked, err = c.PlaylistTracks(ctx, "LM", 0, progress(len(songs)))
+			liked, err = c.PlaylistTracks(ctx, "LM", 0, progress(true))
 		}
 		d.mu.Lock()
 		d.loading = false

@@ -123,11 +123,13 @@ func (d *daemon) menu() q2spot.Reply {
 	d.signin.stop()
 	lib := d.library()
 	d.mu.Lock()
-	loading, n, lerr := d.loading, d.loadN, d.loadErr
+	loading, n, onLiked, lerr := d.loading, d.loadN, d.loadLiked, d.loadErr
 	d.mu.Unlock()
 	all := everything(lib)
 	shuffleSub := plural(len(all), "song") + " · Songs and Liked"
 	switch {
+	case loading && len(all) == 0 && onLiked:
+		shuffleSub = fmt.Sprintf("Loading Liked Songs… %d", n)
 	case loading && len(all) == 0:
 		shuffleSub = fmt.Sprintf("Loading your library… %d", n)
 	case lerr != "" && len(all) == 0:
@@ -142,7 +144,14 @@ func (d *daemon) menu() q2spot.Reply {
 		list("downloads", "Downloads", d.dl.summary(), ""),
 		list("settings", "Settings", "", "")}
 	if loading {
-		rows[2].Subtitle = fmt.Sprintf("Updating… %d", n)
+		if onLiked {
+			rows[3].Subtitle = fmt.Sprintf("Updating… %d", n)
+		} else {
+			rows[2].Subtitle = fmt.Sprintf("Updating… %d", n)
+			if lib.At.IsZero() && len(lib.Liked) == 0 {
+				rows[3].Subtitle = "After Songs"
+			}
+		}
 		return q2spot.Reply{Message: "refresh", Rows: rows}
 	}
 	if lerr != "" {
