@@ -79,7 +79,7 @@ type auth struct {
 	Account  string `json:"account,omitempty"`
 }
 
-// libCache is the library as last fetched, library.json on the card, so Shuffle Everything starts
+// libCache is the library as last fetched, library.json on the card, so Shuffle My Library starts
 // at once and works through a restart.
 type libCache struct {
 	At    time.Time  `json:"at"`
@@ -299,21 +299,6 @@ func (d *daemon) reloadLibrary() {
 		}
 		log.Printf("library: %d songs, %d liked", len(songs), len(liked))
 	}()
-}
-
-// everything is the library's songs and Liked Music, each song once.
-func everything(lib libCache) []yt.Track {
-	seen := make(map[string]bool, len(lib.Songs)+len(lib.Liked))
-	out := make([]yt.Track, 0, len(lib.Songs)+len(lib.Liked))
-	for _, l := range [][]yt.Track{lib.Songs, lib.Liked} {
-		for _, t := range l {
-			if !seen[t.ID] {
-				seen[t.ID] = true
-				out = append(out, t)
-			}
-		}
-	}
-	return out
 }
 
 func (d *daemon) liked(id string) bool { d.mu.Lock(); defer d.mu.Unlock(); return d.likedSet[id] }

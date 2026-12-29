@@ -233,3 +233,29 @@ func distance(a, b string) int {
 	}
 	return row[len(y)]
 }
+
+// WithLibraryTokens is t with the tokens that save it to the library and take it out, asked of the
+// song's own page when the list it came from had none (one read without the sign-in).
+func (c *Client) WithLibraryTokens(ctx context.Context, t Track) (Track, error) {
+	if t.LibAdd != "" && t.LibRemove != "" {
+		return t, nil
+	}
+	resp, err := c.music(ctx, "next", map[string]any{"videoId": t.ID, "isAudioOnly": true, "enablePersistentPlaylistPanel": true}, "")
+	if err != nil {
+		return t, err
+	}
+	if known, in := loggedIn(resp); known && !in {
+		return t, ErrSignedOut
+	}
+	walk(resp, func(m map[string]any) bool {
+		r := asMap(m["playlistPanelVideoRenderer"])
+		if r == nil {
+			return true
+		}
+		if str(r, "videoId") == t.ID {
+			libraryTokens(r["menu"], &t)
+		}
+		return false
+	})
+	return t, nil
+}

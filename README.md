@@ -3,9 +3,9 @@
 A Q2 Pod card app for the Shanling Q2. It appears in **Streaming → YouTube Music** next to Spotify,
 Deezer and Jellyfin, and it does the following:
 
-- **Shuffle Everything.** Shuffles your library's Songs and Liked Songs together, every song once per
-  round with no 30-song limit. When a round ends it reshuffles and keeps playing (on repeat). Shuffle
-  on any playlist works the same way.
+- **Shuffle My Library.** Shuffles your library's Songs, every song once per round with no 30-song
+  limit. When a round ends it reshuffles and keeps playing (on repeat). Shuffle on Liked Songs or any
+  playlist works the same way.
 - **Songs, Liked Songs, Playlists and Search.** Press a song to play that list from it.
 - **Search by artist or title.** An artist's name lists that artist's songs only; a title, the official
   releases with that name. Karaoke, tributes and covers that say so are left out.

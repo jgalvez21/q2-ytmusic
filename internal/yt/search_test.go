@@ -105,3 +105,22 @@ func TestSearch(t *testing.T) {
 		t.Errorf("refused sign-in: %v, %d songs", err, len(got))
 	}
 }
+
+// A song found without the sign-in has no library tokens: its own page gives them.
+func TestLibraryTokensFromSongPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := func(s string) map[string]any {
+			return map[string]any{"feedbackEndpoint": map[string]any{"feedbackToken": s}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"contents": map[string]any{"playlistPanelVideoRenderer": map[string]any{"videoId": "aaaaaaaaaaa",
+			"menu": map[string]any{"items": []any{map[string]any{"toggleMenuServiceItemRenderer": map[string]any{"defaultIcon": map[string]any{"iconType": "BOOKMARK_BORDER"},
+				"defaultServiceEndpoint": tok("ADD"), "toggledServiceEndpoint": tok("REM")}}}}}}})
+	}))
+	defer srv.Close()
+	c := New(srv.Client(), "SAPISID=a/b", "", "")
+	c.MusicBase = srv.URL
+	got, err := c.WithLibraryTokens(context.Background(), Track{ID: "aaaaaaaaaaa", Title: "X"})
+	if err != nil || got.LibAdd != "ADD" || got.LibRemove != "REM" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

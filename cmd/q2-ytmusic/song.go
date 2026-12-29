@@ -220,6 +220,14 @@ func (d *daemon) songPage(t yt.Track) q2spot.Reply {
 
 // setLibrary saves the song to the library or takes it out, with the list's token for it.
 func (d *daemon) setLibrary(t yt.Track, on bool) q2spot.Reply {
+	c, _ := d.yt()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	t, err := c.WithLibraryTokens(ctx, t)
+	if err != nil {
+		d.noteErr(err)
+		return q2spot.Fail(q2spot.Error, errText(err))
+	}
 	tok := t.LibRemove
 	if on {
 		tok = t.LibAdd
@@ -227,9 +235,6 @@ func (d *daemon) setLibrary(t yt.Track, on bool) q2spot.Reply {
 	if tok == "" {
 		return q2spot.Fail(q2spot.Unavailable, "YouTube Music offers no library button for this song")
 	}
-	c, _ := d.yt()
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
 	if err := c.Feedback(ctx, tok); err != nil {
 		return q2spot.Fail(q2spot.Error, errText(err))
 	}
@@ -238,6 +243,16 @@ func (d *daemon) setLibrary(t yt.Track, on bool) q2spot.Reply {
 		d.inLib = map[string]bool{}
 	}
 	d.inLib[t.ID] = on
+	songs := make([]yt.Track, 0, len(d.lib.Songs)+1) // in Songs and the shuffle at once
+	if on {
+		songs = append(songs, t)
+	}
+	for _, x := range d.lib.Songs {
+		if x.ID != t.ID {
+			songs = append(songs, x)
+		}
+	}
+	d.lib.Songs = songs
 	d.lib.At = time.Time{} // Songs is fetched again the next time it is shown
 	d.mu.Unlock()
 	if on {

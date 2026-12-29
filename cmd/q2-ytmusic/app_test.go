@@ -256,21 +256,21 @@ func readQueue(t *testing.T, tmp string) (seq string, start int, ids []string, s
 	return seq, start, ids, len(b)
 }
 
-// TestShuffleEverythingOnRepeat: a 3,225-song library shuffles whole, played in chunks that fit
+// TestShuffleLibraryOnRepeat: a 3,200-song library shuffles whole, played in chunks that fit
 // the firmware's 256 KB, every song once a round, and a new shuffle once the round is over.
-func TestShuffleEverythingOnRepeat(t *testing.T) {
+func TestShuffleLibraryOnRepeat(t *testing.T) {
 	r := newRig(t, "urls now fav pages window progress library")
 	r.signIn()
 	menu := r.do("menu")
-	if menu.Rows[0].Title != "Shuffle Everything" || !strings.HasPrefix(menu.Rows[0].Subtitle, "3225 songs") || menu.Rows[1].Kind != "search" {
+	if menu.Rows[0].Title != "Shuffle My Library" || !strings.HasPrefix(menu.Rows[0].Subtitle, "3200 songs") || menu.Rows[1].Kind != "search" {
 		t.Fatalf("menu %+v", menu.Rows[:2])
 	}
-	if rep := r.do("shuffle", "all 0"); !strings.Contains(rep.Message, "on repeat") {
+	if rep := r.do("shuffle", "lib 0"); !strings.Contains(rep.Message, "on repeat") {
 		t.Fatalf("shuffle: %+v", rep)
 	}
 	for round := 1; round <= 2; round++ {
 		seen := map[string]bool{}
-		for chunks := 0; len(seen) < libSize+25; chunks++ {
+		for chunks := 0; len(seen) < libSize; chunks++ {
 			if chunks > 10 {
 				t.Fatalf("round %d: %d songs after 10 chunks", round, len(seen))
 			}
@@ -464,12 +464,15 @@ func TestSongMenuLibraryAndPlaylists(t *testing.T) {
 	r := newRig(t, "urls now fav field")
 	r.signIn()
 	res := r.do("search", "found")
-	song := res.Rows[2]
+	song := res.Rows[3]
 	if song.Position != "save" || song.Context != "q:found 0" {
 		t.Fatalf("search row %+v", song)
 	}
 	if rep := r.do("save", song.Context); rep.Message != "Saved to your library" || len(gotFeedback) != 1 || gotFeedback[0] != "ADD9000" {
 		t.Fatalf("save: %+v %v", rep, gotFeedback)
+	}
+	if s := r.do("search", "found").Rows[3].Subtitle; !strings.HasPrefix(s, "In your library") || r.d.lib.Songs[0].ID != vid(9000) {
+		t.Errorf("after saving: %q, library starts with %s", s, r.d.lib.Songs[0].ID)
 	}
 	if rep := r.do("save", song.Context); rep.Message != "Already in your library" {
 		t.Errorf("save twice: %+v", rep)

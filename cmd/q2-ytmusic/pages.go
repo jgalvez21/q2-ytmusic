@@ -16,7 +16,7 @@ import (
 // The Q2's YouTube Music page over Q2SPOT/1 (q2-pod's docs/librespot.md). A list row's URI is the
 // op it opens and its Context the argument. A song row is an action "play" whose Context is
 // "<list key> <index>", and a held Play/Pause on it sends its Position, "dlone", with that Context.
-// List keys: "lib" (Songs), "liked" (Liked Songs), "all" (both), "pl:<id>" and "q:<search>".
+// List keys: "lib" (Songs), "liked" (Liked Songs), "pl:<id>" and "q:<search>".
 
 func info(title, sub string) q2spot.Row { return q2spot.Row{Kind: "info", Title: title, Subtitle: sub} }
 func act(op, title, sub, ctx string) q2spot.Row {
@@ -125,8 +125,8 @@ func (d *daemon) menu() q2spot.Reply {
 	d.mu.Lock()
 	loading, n, onLiked, lerr := d.loading, d.loadN, d.loadLiked, d.loadErr
 	d.mu.Unlock()
-	all := everything(lib)
-	shuffleSub := plural(len(all), "song") + " · Songs and Liked"
+	all := lib.Songs // the library alone: Liked Songs has a page and a shuffle of its own
+	shuffleSub := plural(len(all), "song")
 	switch {
 	case loading && len(all) == 0 && onLiked:
 		shuffleSub = fmt.Sprintf("Loading Liked Songs… %d", n)
@@ -136,7 +136,7 @@ func (d *daemon) menu() q2spot.Reply {
 		shuffleSub = lerr
 	}
 	// Search second: as the first row, the firmware shows it only as a small glass in the title bar
-	rows := []q2spot.Row{act("shuffle", "Shuffle Everything", shuffleSub, "all 0"),
+	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, "lib 0"),
 		searchRow,
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
 		list("liked", "Liked Songs", plural(len(lib.Liked), "song"), ""),
@@ -207,8 +207,6 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 		return "Songs", lib.Songs, nil
 	case "liked":
 		return "Liked Songs", lib.Liked, nil
-	case "all":
-		return "Everything", everything(lib), nil
 	}
 	d.mu.Lock()
 	if l, ok := d.lists[key]; ok && time.Since(l.at) < listTTL {
@@ -344,14 +342,29 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 	if strings.HasPrefix(key, "q:") {
 		hold = "save"
 	}
+	mine := map[string]bool{}
+	if hold == "save" {
+		d.mu.Lock()
+		for _, t := range d.lib.Songs {
+			mine[t.ID] = true
+		}
+		for id, in := range d.inLib {
+			mine[id] = in
+		}
+		d.mu.Unlock()
+	}
 	rows := make([]q2spot.Row, len(tracks))
 	for i, t := range tracks {
-		rows[i] = q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: subtitle(t),
+		sub := subtitle(t)
+		if mine[t.ID] {
+			sub = "In your library · " + sub
+		}
+		rows[i] = q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: sub,
 			Context: key + " " + strconv.Itoa(i), Position: hold}
 	}
 	var lead []q2spot.Row
 	if strings.HasPrefix(key, "q:") {
-		lead = append(lead, searchRow)
+		lead = append(lead, info("Hold Play/Pause on a song", "to add it to your library"), searchRow)
 	} else {
 		lead = append(lead, act("shuffle", "Shuffle", plural(len(tracks), "song"), key+" 0"))
 	}
@@ -508,7 +521,7 @@ func (d *daemon) settingsPage() q2spot.Reply {
 	rows := []q2spot.Row{act("premium", "Premium Audio", d.prem.status(), ""),
 		act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, "")}
 	if a.Cookie != "" {
-		rows = append(rows, act("reload", "Refresh Library", plural(len(everything(lib)), "song")+" · "+ago(lib.At), ""),
+		rows = append(rows, act("reload", "Refresh Library", plural(len(lib.Songs), "song")+" · "+ago(lib.At), ""),
 			act("signout", "Sign Out", a.Account, ""))
 	}
 	rows = append(rows, info("Version", version))
