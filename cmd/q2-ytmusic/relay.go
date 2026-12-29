@@ -195,6 +195,8 @@ func (d *daemon) streamSize(ctx context.Context, c *yt.Client, st yt.Stream) (in
 }
 
 func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format string) {
+	relaying.Add(1)
+	defer relaying.Add(-1)
 	ctx := r.Context()
 	c, streams := d.yt()
 	st, err := streams.Get(ctx, id, format)

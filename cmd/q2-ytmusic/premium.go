@@ -17,15 +17,16 @@ import (
 // Premium audio (256 kbps AAC): YouTube's player, prepared on a computer by Q2 Sync, sits in the
 // app's player/ folder; QuickJS (qjs, shipped with the app) and serve.js answer each stream URL's
 // challenges from it (yt.Solver). Every failure falls back to the 128 kbps stream, so a song always
-// plays: a song that isn't Premium for the account marks the account for a few hours, and three
-// failures in a row stop trying for a while.
+// plays: three songs in a row without a 256 kbps stream mark the account as not Premium for an hour,
+// and three failures in a row stop trying for a while.
 
 // qjsVersion is the QuickJS the app ships: a player compiled by another can't be loaded.
 const qjsVersion = "quickjs-ng 0.18.0"
 
 const (
 	premiumTimeout  = 15 * time.Second
-	notPremiumPause = 6 * time.Hour
+	notPremiumPause = time.Hour
+	notPremiumSongs = 3 // songs in a row without 256 kbps: some have none, for anyone
 	failPause       = 20 * time.Minute
 )
 
@@ -39,6 +40,7 @@ type premium struct {
 	solver    *yt.Solver
 	fails     int
 	pauseTill time.Time
+	without   int       // songs in a row YouTube offered no 256 kbps for
 	notPrem   time.Time // until when the account is taken as not Premium
 	lastOK    time.Time
 	lastErr   string
@@ -152,9 +154,14 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	defer p.mu.Unlock()
 	switch {
 	case err == nil:
-		p.fails, p.lastOK, p.lastErr = 0, time.Now(), ""
+		p.fails, p.without, p.lastOK, p.lastErr = 0, 0, time.Now(), ""
 		log.Printf("premium %s: 256k in %v", videoID, time.Since(t).Round(time.Millisecond))
 	case errors.Is(err, yt.ErrNotPremium):
+		p.d.cardLog("premium %s: %s", videoID, plain(err))
+		if p.without++; p.without < notPremiumSongs {
+			break
+		}
+		p.without = 0
 		p.notPrem = time.Now().Add(notPremiumPause)
 		p.lastErr = "YouTube didn't offer 256 kbps: is the account Premium?"
 	case ctx.Err() != nil:
@@ -204,6 +211,13 @@ func (p *premium) status() string {
 		s += ": sync with Q2 Sync soon"
 	}
 	return s
+}
+
+// newAccount forgets what the last sign-in was refused.
+func (p *premium) newAccount() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fails, p.without, p.pauseTill, p.notPrem, p.lastErr = 0, 0, time.Time{}, time.Time{}, ""
 }
 
 func (p *premium) stop() {

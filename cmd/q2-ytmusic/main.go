@@ -21,7 +21,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.3"
+const version = "q2-v1.3.1"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
@@ -46,6 +46,13 @@ func main() {
 	go d.dl.run(d.stop)
 	go q2.Every(2*time.Second, d.stop, d.q.tick)
 	go q2.Every(5*time.Second, d.stop, d.takeFavs)
+	up := d.newUpdater()
+	go q2.Every(3*time.Second, d.stop, func() {
+		up.check(d.idle, func() {
+			d.shutdown()
+			os.RemoveAll(filepath.Join(*tmp, "q2-"+appID+".solver")) // the new version brings its own
+		})
+	})
 	log.Fatal(q2spot.Serve(sock, d.handle))
 }
 

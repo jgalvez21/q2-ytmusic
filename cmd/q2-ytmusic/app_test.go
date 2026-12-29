@@ -611,9 +611,19 @@ func TestPremiumAudio(t *testing.T) {
 	tvPremium = false
 	asked := len(tvPlayers)
 	get128(vid(3))
-	get128(vid(4))
-	if len(tvPlayers) != asked+1 || !strings.Contains(r.d.prem.status(), "Premium?") {
+	if got := r.d.prem.status(); !strings.HasPrefix(got, "256 kbps") {
+		t.Errorf("one song without it: %q", got)
+	}
+	for i := 4; i < 8; i++ {
+		get128(vid(i))
+	}
+	if len(tvPlayers) != asked+notPremiumSongs || !strings.Contains(r.d.prem.status(), "Premium?") {
 		t.Errorf("TV asked %d more times; status %q", len(tvPlayers)-asked, r.d.prem.status())
+	}
+	// signing in again tries again at once
+	r.d.setAuth(r.d.au)
+	if got := r.d.prem.status(); !strings.HasPrefix(got, "256 kbps") {
+		t.Errorf("after a new sign-in: %q", got)
 	}
 	r.d.prem.stop()
 }

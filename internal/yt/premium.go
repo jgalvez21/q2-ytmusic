@@ -124,6 +124,10 @@ func (c *Client) ResolvePremium(ctx context.Context, solver Challenger, p Premiu
 		}
 		return Stream{}, err
 	}
+	if known, in := loggedIn(resp); known && !in {
+		// YouTube answers cookies it doesn't take as it does nobody's, with the 128 kbps streams
+		return Stream{}, fmt.Errorf("%w (the TV player answered as signed out)", ErrSignedOut)
+	}
 	if st := str(resp, "playabilityStatus", "status"); st != "OK" {
 		why := str(resp, "playabilityStatus", "reason")
 		if why == "" {
@@ -139,7 +143,13 @@ func (c *Client) ResolvePremium(ctx context.Context, solver Challenger, p Premiu
 		}
 	}
 	if f == nil {
-		return Stream{}, ErrNotPremium
+		var got []string
+		for _, x := range asList(get(resp, "streamingData", "adaptiveFormats")) {
+			if strings.HasPrefix(str(x, "mimeType"), "audio/") {
+				got = append(got, str(x, "itag"))
+			}
+		}
+		return Stream{}, fmt.Errorf("%w (signed in; audio offered: %s)", ErrNotPremium, strings.Join(got, " "))
 	}
 	raw, s, sp := str(f, "url"), "", "signature"
 	if raw == "" {

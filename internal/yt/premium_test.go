@@ -159,3 +159,15 @@ func TestSolverQuickJS(t *testing.T) {
 		t.Errorf("after a stop, the next request starts it again: %v", err)
 	}
 }
+
+// Cookies YouTube doesn't take are the sign-in's fault, not a lack of Premium.
+func TestResolvePremiumSignedOut(t *testing.T) {
+	_, c := newFake(t, func(ep string, b map[string]any, r *http.Request) any {
+		return map[string]any{"playabilityStatus": map[string]any{"status": "OK"},
+			"responseContext": map[string]any{"serviceTrackingParams": []any{map[string]any{"params": []any{map[string]any{"key": "logged_in", "value": "0"}}}}},
+			"streamingData":   map[string]any{"adaptiveFormats": []any{map[string]any{"itag": 140, "mimeType": "audio/mp4", "url": "https://x/140"}}}}
+	})
+	if _, err := c.ResolvePremium(context.Background(), &fakeSolver{}, PremiumPlayer{STS: 20740001}, id(3)); !errors.Is(err, ErrSignedOut) {
+		t.Fatal(err)
+	}
+}

@@ -213,6 +213,7 @@ func (d *daemon) setAuth(a auth) error {
 	d.pages = nil // another account's Home
 	d.rebuildClient()
 	d.mu.Unlock()
+	d.prem.newAccount()
 	if a.Cookie == "" {
 		os.Remove(d.path("library.json"))
 		return os.Remove(d.path("auth.json"))
