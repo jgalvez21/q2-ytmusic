@@ -262,8 +262,8 @@ func TestShuffleEverythingOnRepeat(t *testing.T) {
 	r := newRig(t, "urls now fav pages window progress library")
 	r.signIn()
 	menu := r.do("menu")
-	if menu.Rows[1].Title != "Shuffle Everything" || !strings.HasPrefix(menu.Rows[1].Subtitle, "3225 songs") {
-		t.Fatalf("menu %+v", menu.Rows[1])
+	if menu.Rows[0].Title != "Shuffle Everything" || !strings.HasPrefix(menu.Rows[0].Subtitle, "3225 songs") || menu.Rows[1].Kind != "search" {
+		t.Fatalf("menu %+v", menu.Rows[:2])
 	}
 	if rep := r.do("shuffle", "all 0"); !strings.Contains(rep.Message, "on repeat") {
 		t.Fatalf("shuffle: %+v", rep)

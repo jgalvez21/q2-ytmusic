@@ -26,7 +26,7 @@ func list(op, title, sub, ctx string) q2spot.Row {
 	return q2spot.Row{Kind: "list", URI: op, Title: title, Subtitle: sub, Context: ctx}
 }
 
-var searchRow = q2spot.Row{Kind: "search", Title: "Search"}
+var searchRow = q2spot.Row{Kind: "search", Title: "Search", Subtitle: "A song or an artist"}
 
 func plural(n int, one string) string {
 	if n == 1 {
@@ -133,8 +133,9 @@ func (d *daemon) menu() q2spot.Reply {
 	case lerr != "" && len(all) == 0:
 		shuffleSub = lerr
 	}
-	rows := []q2spot.Row{searchRow,
-		act("shuffle", "Shuffle Everything", shuffleSub, "all 0"),
+	// Search second: as the first row, the firmware shows it only as a small glass in the title bar
+	rows := []q2spot.Row{act("shuffle", "Shuffle Everything", shuffleSub, "all 0"),
+		searchRow,
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
 		list("liked", "Liked Songs", plural(len(lib.Liked), "song"), ""),
 		list("playlists", "Playlists", "", ""),

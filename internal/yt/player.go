@@ -272,6 +272,16 @@ func (s *Streams) Get(ctx context.Context, videoID, format string) (Stream, erro
 	}
 }
 
+// Put keeps st as videoID's stream in format.
+func (s *Streams) Put(videoID, format string, st Stream) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cache == nil {
+		s.cache, s.wait = map[string]Stream{}, map[string]chan struct{}{}
+	}
+	s.cache[videoID+"/"+format] = st
+}
+
 // Forget drops videoID's stream, as when googlevideo refused it.
 func (s *Streams) Forget(videoID string) {
 	s.mu.Lock()

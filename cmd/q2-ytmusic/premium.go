@@ -162,6 +162,7 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	default:
 		p.fails++
 		p.lastErr = errText(err)
+		p.d.cardLog("premium %s: %s", videoID, plain(err))
 		if p.fails >= 3 {
 			p.pauseTill = time.Now().Add(failPause)
 			if p.solver != nil {

@@ -7,6 +7,8 @@ Deezer and Jellyfin, and it does the following:
   round with no 30-song limit. When a round ends it reshuffles and keeps playing (on repeat). Shuffle
   on any playlist works the same way.
 - **Songs, Liked Songs, Playlists and Search.** Press a song to play that list from it.
+- **Search by artist or title.** An artist's name lists that artist's songs only; a title, the official
+  releases with that name. Karaoke, tributes and covers that say so are left out.
 - **Streaming** through the Q2's own player, with seeking, covers and Now Playing.
 - **Downloads.** Hold Play/Pause on a song to save it to the card, or use **Download All** on a list.
   Files are tagged M4A in `YouTube Music/<Artist>/<Album>/`, the Q2's library scans them in, and a
@@ -26,7 +28,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.2-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.3-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**.
 
 ## Sign in (once)
@@ -84,7 +86,8 @@ format:
 [{"clientName":"VISIONOS","clientVersion":"1.02","clientId":101,"userAgent":"…","extra":{"deviceMake":"Apple"}}]
 ```
 
-The log is in `/tmp/q2-ytmusic.log` on the Q2, and crashes go to `.ytmusic/log.txt` on the card.
+The log is in `/tmp/q2-ytmusic.log` on the Q2. Crashes, songs that stopped partway and Premium Audio's
+errors go to `.ytmusic/log.txt` on the card, without addresses or cookies.
 
 ## Build
 

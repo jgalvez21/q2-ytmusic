@@ -120,7 +120,7 @@ func (c *Client) ResolvePremium(ctx context.Context, solver Challenger, p Premiu
 	if err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && (ae.HTTP == 401 || ae.HTTP == 403) {
-			return Stream{}, ErrSignedOut
+			return Stream{}, fmt.Errorf("%w (%v)", ErrSignedOut, ae) // with what YouTube said, for the log
 		}
 		return Stream{}, err
 	}

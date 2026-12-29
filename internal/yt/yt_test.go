@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -131,7 +132,8 @@ func TestLibrarySongsFollowsContinuations(t *testing.T) {
 	}
 	want := Track{ID: id(2), Title: "Two", Artist: "Artist B", Album: "Album B", Seconds: 3723,
 		Thumb: "https://lh3.googleusercontent.com/" + id(2) + "=w120-h120-l90-rj"}
-	if songs[1] != want {
+	songs[1].artists, songs[1].artistIDs = nil, nil // Search's own
+	if !reflect.DeepEqual(songs[1], want) {
 		t.Errorf("song 2 %+v, want %+v", songs[1], want)
 	}
 	if c.visitorID() != "VIS" {

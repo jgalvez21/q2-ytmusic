@@ -1,0 +1,257 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"q2-ytmusic/internal/yt"
+)
+
+// badTube puts a googlevideo that misbehaves in front of the rig's fake YouTube: fault answers a
+// /video/ request itself (true) or leaves it to the fake.
+func badTube(t *testing.T, r *rig, fault func(w http.ResponseWriter, req *http.Request, n int) bool) *httptest.Server {
+	back, _ := url.Parse(apiBase)
+	var mu sync.Mutex
+	n := 0
+	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/video/") {
+			mu.Lock()
+			n++
+			k := n
+			mu.Unlock()
+			if fault(w, req, k) {
+				return
+			}
+		}
+		out, _ := http.NewRequest(req.Method, back.String()+req.URL.RequestURI(), req.Body)
+		out.Header = req.Header.Clone()
+		res, err := http.DefaultTransport.RoundTrip(out)
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		// the streams' URLs come through here too
+		if !strings.HasPrefix(req.URL.Path, "/video/") {
+			b = []byte(strings.ReplaceAll(string(b), back.String(), "http://"+req.Host))
+		}
+		for k, v := range res.Header {
+			if k != "Content-Length" {
+				w.Header()[k] = v
+			}
+		}
+		w.WriteHeader(res.StatusCode)
+		w.Write(b)
+	}))
+	front.Config.ConnState = smallWrites
+	front.Start()
+	t.Cleanup(front.Close)
+	apiBase = front.URL
+	r.d.http = smallReads()
+	r.d.rebuildClient()
+	old := retryPause
+	retryPause = time.Millisecond
+	t.Cleanup(func() { retryPause = old })
+	relay := httptest.NewUnstartedServer(http.HandlerFunc(r.d.serveRelay))
+	relay.Config.ConnState = smallWrites
+	relay.Start()
+	t.Cleanup(relay.Close)
+	return relay
+}
+
+// Small socket buffers, so the pace of who reads reaches who writes, as with the Q2's little memory.
+func smallWrites(c net.Conn, st http.ConnState) {
+	if st == http.StateNew {
+		c.(*net.TCPConn).SetWriteBuffer(16 << 10)
+	}
+}
+
+func smallReads() *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err == nil {
+			c.(*net.TCPConn).SetReadBuffer(16 << 10)
+		}
+		return c, err
+	}}}
+}
+
+func askedRange(req *http.Request) (s, e int64) {
+	a, b, _ := strings.Cut(strings.TrimPrefix(req.Header.Get("Range"), "bytes="), "-")
+	s, _ = strconv.ParseInt(a, 10, 64)
+	e, _ = strconv.ParseInt(b, 10, 64)
+	return s, min(e, songSize-1)
+}
+
+// part answers with the range's headers but only its first n bytes, then hangs up.
+func part(w http.ResponseWriter, req *http.Request, n int64) {
+	s, e := askedRange(req)
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", s, e, songSize))
+	w.Header().Set("Content-Length", strconv.FormatInt(e-s+1, 10))
+	w.WriteHeader(206)
+	buf := make([]byte, min(n, e-s+1))
+	for i := range buf {
+		buf[i] = songByte(s + int64(i))
+	}
+	w.Write(buf)
+	w.(http.Flusher).Flush()
+	panic(http.ErrAbortHandler)
+}
+
+func wholeSong(t *testing.T, body io.Reader) {
+	t.Helper()
+	b, err := io.ReadAll(body)
+	if err != nil || len(b) != songSize {
+		t.Fatalf("the song stopped at %d of %d bytes: %v", len(b), songSize, err)
+	}
+	for i := range b {
+		if b[i] != songByte(int64(i)) {
+			t.Fatalf("byte %d wrong", i)
+		}
+	}
+}
+
+// googlevideo dropping a connection midway must not end the song.
+func TestRelayDroppedConnection(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	relay := badTube(t, r, func(w http.ResponseWriter, req *http.Request, n int) bool {
+		if n%2 == 0 {
+			part(w, req, 100_000)
+		}
+		return false
+	})
+	res, err := http.Get(relay.URL + "/s/" + vid(7) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	wholeSong(t, res.Body)
+}
+
+// The Q2's player reads no faster than it plays, so a relay that passes googlevideo's bytes
+// straight on holds its connection open for the whole range, and googlevideo cuts it.
+func TestRelaySlowPlayer(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	relay := badTube(t, r, func(w http.ResponseWriter, req *http.Request, n int) bool {
+		s, e := askedRange(req)
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", s, e, songSize))
+		w.Header().Set("Content-Length", strconv.FormatInt(e-s+1, 10))
+		w.WriteHeader(206)
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
+		buf := make([]byte, 16<<10)
+		for s <= e {
+			k := min(int64(len(buf)), e-s+1)
+			for i := range buf[:k] {
+				buf[i] = songByte(s + int64(i))
+			}
+			if _, err := w.Write(buf[:k]); err != nil {
+				panic(http.ErrAbortHandler)
+			}
+			s += k
+		}
+		return true
+	})
+	res, err := smallReads().Get(relay.URL + "/s/" + vid(7) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	wholeSong(t, &slowReader{r: res.Body})
+}
+
+type slowReader struct {
+	r    io.Reader
+	read int
+}
+
+func (s *slowReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if s.read += n; s.read > 100_000 {
+		s.read = 0
+		time.Sleep(80 * time.Millisecond)
+	}
+	return n, err
+}
+
+// YouTube refuses good URLs now and then: more than one refusal in a song must not end it.
+func TestRelayRefusedTwice(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	relay := badTube(t, r, func(w http.ResponseWriter, req *http.Request, n int) bool {
+		if n == 2 || n == 3 || n == 5 {
+			w.WriteHeader(403)
+			return true
+		}
+		return false
+	})
+	res, err := http.Get(relay.URL + "/s/" + vid(7) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	wholeSong(t, res.Body)
+}
+
+// A song that can't go on ends as a failure, not as a whole song, and the card's log says why.
+func TestRelayGivesUp(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	relay := badTube(t, r, func(w http.ResponseWriter, req *http.Request, n int) bool {
+		if n > 1 {
+			w.WriteHeader(403)
+			return true
+		}
+		return false
+	})
+	res, err := http.Get(relay.URL + "/s/" + vid(7) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if n, err := io.Copy(io.Discard, res.Body); err == nil {
+		t.Fatalf("%d bytes and no error", n)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.dir, "log.txt"))
+	if s := string(b); !strings.Contains(s, vid(7)) || !strings.Contains(s, "403") || strings.Contains(s, "http://") {
+		t.Fatalf("log.txt: %q", s)
+	}
+}
+
+// A 256 kbps URL that YouTube won't serve becomes the 128 kbps song, whole.
+func TestRelayPremiumRefusedPlays128(t *testing.T) {
+	r := newRig(t, "urls")
+	r.signIn()
+	relay := badTube(t, r, func(w http.ResponseWriter, req *http.Request, n int) bool {
+		if req.URL.Query().Get("itag") == "141" {
+			w.WriteHeader(403)
+			return true
+		}
+		return false
+	})
+	_, streams := r.d.yt()
+	streams.Premium = func(context.Context, string) (yt.Stream, error) {
+		return yt.Stream{URL: apiBase + "/video/" + vid(7) + "?itag=141", Mime: "audio/mp4", Itag: yt.PremiumItag,
+			Size: 2 * songSize, Expires: time.Now().Add(time.Hour)}, nil
+	}
+	res, err := http.Get(relay.URL + "/s/" + vid(7) + ".m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	wholeSong(t, res.Body)
+}

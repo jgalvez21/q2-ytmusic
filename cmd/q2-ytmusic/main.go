@@ -5,8 +5,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -18,7 +21,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.2"
+const version = "q2-v1.3"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
@@ -78,4 +81,34 @@ func keepCrash(dir, tmp string) {
 		f.Close()
 	}
 	os.Remove(p)
+}
+
+const cardLogMax = 64 << 10
+
+// cardLog adds a line to the card's log.txt, where the user can find it: why a song stopped or
+// Premium failed. Never an address or a cookie. Past cardLogMax the file starts again.
+func (d *daemon) cardLog(format string, args ...any) {
+	p := d.path("log.txt")
+	if q2.OnCard(p) && !q2.CardMounted() {
+		return
+	}
+	mode := os.O_WRONLY | os.O_CREATE | os.O_APPEND
+	if st, err := os.Stat(p); err == nil && st.Size() > cardLogMax {
+		mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(p, mode, 0o644)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s %s "+format+"\n", append([]any{time.Now().UTC().Format(time.RFC3339), version}, args...)...)
+	f.Close()
+}
+
+// plain is err without the address a failed request's error carries (a stream's holds the Q2's IP).
+func plain(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Op + ": " + ue.Err.Error()
+	}
+	return err.Error()
 }
