@@ -69,7 +69,8 @@ func TestQualityShownIsTheOneReceived(t *testing.T) {
 	}
 }
 
-// The firmware takes an icon of 40 x 20 px at most.
+// The firmware takes an icon of 40 x 20 px at most, and beside Wi-Fi, Bluetooth and the battery
+// only 27 px are left before the clock (BATT_ROOM).
 func TestQualityIcons(t *testing.T) {
 	for _, n := range []string{"256", "128", "opus"} {
 		f, err := os.Open("../../contrib/shanlingq2/bar-" + n + ".png")
@@ -78,7 +79,7 @@ func TestQualityIcons(t *testing.T) {
 		}
 		c, err := png.DecodeConfig(f)
 		f.Close()
-		if err != nil || c.Width > 40 || c.Height > 20 {
+		if err != nil || c.Width > 27 || c.Height > 20 {
 			t.Errorf("%s: %dx%d %v", n, c.Width, c.Height, err)
 		}
 	}
