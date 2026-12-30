@@ -35,6 +35,7 @@ func main() {
 	keepCrash(*dir, *tmp)
 
 	d := newDaemon(*dir, *card, *tmp)
+	d.cardLog("started")
 	sock := filepath.Join(*tmp, "q2-"+appID+".browse.sock")
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
