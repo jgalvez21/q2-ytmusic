@@ -66,12 +66,36 @@ func (d *daemon) checkPace(file, seq string, now time.Time) {
 
 // load is what a log line says of the relay, the memory and the CPU.
 func (d *daemon) load(was, is map[string]int64, gone time.Duration) string {
-	return fmt.Sprintf("%d KB of it waiting for the player; %s; CPU:%s", d.ahead.Load()>>10, d.memUse(), busiest(was, is, gone))
+	return fmt.Sprintf("%d KB of it waiting for the player; %s; CPU:%s; %s", d.ahead.Load()>>10, d.memUse(), busiest(was, is, gone), disk(was, is))
+}
+
+// vmCounts are the kernel's counts of what the card and the flash had to read and write, kept with
+// the CPU times. Pages read back are parts of programs that were thrown out of memory.
+var vmCounts = []struct{ key, say string }{
+	{"pgpgin", "KB read"}, {"pgpgout", "KB written"}, {"pgmajfault", "waits for the card or flash"},
+	{"workingset_refault_file", "pages read back"},
+}
+
+// disk is what changed of vmCounts between two cpuTimes.
+func disk(was, is map[string]int64) string {
+	s := ""
+	for _, k := range vmCounts {
+		if a, ok := was[k.key]; ok {
+			s += fmt.Sprintf(", %d %s", is[k.key]-a, k.say)
+		}
+	}
+	return strings.TrimPrefix(s, ", ")
 }
 
 // cpuTimes is the CPU time each process has used, by "name pid".
 func cpuTimes() map[string]int64 {
 	m := map[string]int64{}
+	b, _ := os.ReadFile("/proc/vmstat")
+	for _, k := range vmCounts {
+		if n := kbOf(string(b), "\n"+k.key+" "); n >= 0 {
+			m[k.key] = int64(n)
+		}
+	}
 	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
 	for _, name := range stats {
 		b, err := os.ReadFile(name)
@@ -103,6 +127,9 @@ func busiest(was, is map[string]int64, d time.Duration) string {
 	}
 	var all []use
 	for k, v := range is {
+		if !strings.Contains(k, " ") {
+			continue // of vmCounts
+		}
 		if pct := (v - was[k]) * 1000 / max(1, d.Milliseconds()); pct > 0 {
 			name, _, _ := strings.Cut(k, " ")
 			all = append(all, use{name, pct})

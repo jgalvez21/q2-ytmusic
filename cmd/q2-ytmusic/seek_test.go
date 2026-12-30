@@ -91,7 +91,16 @@ func TestSeekWithinWhatCame(t *testing.T) {
 	time.Sleep(500 * time.Millisecond) // it reads ahead
 	gone.Store(true)
 	res.Body.Close()
-	for _, at := range []int64{300_001, 1_200_000, 650_000} {
+	// how far it got is the kernel's buffers' doing: the ends and the middle of what is still kept
+	r.d.heard.mu.Lock()
+	kept := r.d.heard.pieces
+	last := kept[len(kept)-1]
+	lo, hi := kept[0].off, last.off+int64(len(last.data))
+	r.d.heard.mu.Unlock()
+	if hi-lo < 900_000 {
+		t.Fatalf("only %d to %d is kept", lo, hi)
+	}
+	for _, at := range []int64{lo + 1, hi - 5000, (lo + hi) / 2} {
 		body, took := seekTo(t, relay.URL, vid(7), at)
 		body.Close()
 		if took > 500*time.Millisecond {

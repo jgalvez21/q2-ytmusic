@@ -127,6 +127,7 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 		p = append([]byte(nil), p...)
 		d.heard.put(key, at, p)
 		at += int64(len(p))
+		d.came.Add(int64(len(p)))
 		a.add(p)
 		if wait := d.pacing(len(p), int64(st.Bitrate), a.size() <= aheadLow); wait > 0 {
 			select {

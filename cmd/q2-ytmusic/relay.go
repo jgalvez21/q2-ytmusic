@@ -316,6 +316,7 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 		if _, err := w.Write(p); err != nil {
 			return // the player hung up: a seek, the next song
 		}
+		d.given.Add(int64(len(p)))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}

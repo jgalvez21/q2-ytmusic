@@ -27,6 +27,12 @@ type btWatch struct {
 	sent   uint32
 	at     time.Time
 	quiet  bool
+	since  time.Time        // when quiet began, zero once looked at again
+	cpu    map[string]int64 // cpuTimes at the last look but one or two
+	cpuAt  time.Time
+	came   int64 // d.came and d.given at cpuAt
+	given  int64
+	player string // the player's process
 }
 
 // btLinked is whether a device is linked: the kernel lists hci0:<handle> beside hci0.
@@ -77,9 +83,12 @@ func (b *btWatch) check(now time.Time, linked bool, sent uint32, counted bool, s
 	b.sec, b.sent, b.at = sec, sent, now
 	switch quiet := rate < btQuiet; {
 	case quiet && !b.quiet:
-		b.quiet = true
+		b.quiet, b.since = true, now
 		line = "bluetooth: no sound leaves for the headphones at " + strconv.Itoa(sec) + " s of the song (it moved " +
 			strconv.Itoa(moved) + " s in " + strconv.Itoa(int(gone/time.Second)) + " s; " + strconv.FormatInt(rate, 10) + " bytes/s sent)"
+	case quiet && !b.since.IsZero() && now.Sub(b.since) >= btAgain:
+		b.since = time.Time{}
+		line = "bluetooth: still no sound at " + strconv.Itoa(sec) + " s of the song"
 	case !quiet && b.quiet:
 		b.quiet = false
 		line = "bluetooth: sound leaves again (" + strconv.FormatInt(rate>>10, 10) + " KB/s)"
@@ -102,7 +111,28 @@ func (d *daemon) watchBluetooth(b *btWatch) {
 	if linked && song != "" {
 		sent, counted = btSent()
 	}
-	if s := b.check(time.Now(), linked, sent, counted, song, sec); s != "" {
-		d.cardLog("%s; %s", s, d.load(nil, nil, time.Second))
+	now := time.Now()
+	line := b.check(now, linked, sent, counted, song, sec)
+	if song == "" {
+		b.cpu = nil
+		return
 	}
+	first := b.cpu == nil
+	if line == "" && !first && now.Sub(b.cpuAt) < btCheck {
+		return
+	}
+	cpu := cpuTimes()
+	was := b.player
+	b.player = playerPID(cpu)
+	if was != "" && b.player != was {
+		d.cardLog("the Q2's player ended at %d s of the song or before (process %s, now %s)", sec, was, b.player)
+	}
+	if line != "" {
+		gone := now.Sub(b.cpuAt)
+		if first {
+			gone = 0
+		}
+		d.cardLog("%s; %s; %s", line, d.steps(b, gone), d.load(b.cpu, cpu, gone))
+	}
+	b.cpu, b.cpuAt, b.came, b.given = cpu, now, d.came.Load(), d.given.Load()
 }

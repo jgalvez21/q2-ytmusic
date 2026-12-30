@@ -125,6 +125,8 @@ type daemon struct {
 	quality   qualities      // what the relay gave the player (quality.go)
 	ahead     atomic.Int64   // bytes the relay holds for the player (ahead.go)
 	loads     sync.WaitGroup // library loads, library.json written too (the tests wait for them)
+	came      atomic.Int64   // bytes of songs that came from YouTube since the start
+	given     atomic.Int64   // and that the player took from the relay (stuck.go)
 	linked    atomic.Bool    // Bluetooth headphones are linked (bluetooth.go)
 	whole     atomic.Bool    // the song's last byte has come
 	asked     atomic.Int64   // when the player last asked for a song's bytes, in Unix ms

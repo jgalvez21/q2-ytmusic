@@ -60,3 +60,21 @@ func TestPaceStopped(t *testing.T) {
 		}
 	}
 }
+
+func TestDisk(t *testing.T) {
+	was := cpuTimes()
+	if _, ok := was["pgpgin"]; !ok {
+		t.Skip("no /proc/vmstat")
+	}
+	is := cpuTimes()
+	is["pgpgin"] = was["pgpgin"] + 7
+	if s := disk(was, is); !strings.HasPrefix(s, "7 KB read, ") {
+		t.Errorf("disk: %q", s)
+	}
+	if s := busiest(map[string]int64{}, is, time.Millisecond); strings.Contains(s, "pgp") {
+		t.Errorf("a count among the processes: %q", s)
+	}
+	if s := disk(nil, is); s != "" {
+		t.Errorf("without a first look: %q", s)
+	}
+}

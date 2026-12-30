@@ -25,8 +25,11 @@ func TestBluetoothWatch(t *testing.T) {
 		{true, 0, "7 1", 0, "linked"},
 		{true, 240_000, "7 1", 5, ""}, // music
 		{true, 300, "7 1", 10, "no sound leaves"},
-		{true, 300, "7 1", 15, ""}, // said once
-		{true, 0, "7 2", 0, ""},    // another song, still silent
+		{true, 300, "7 1", 15, ""}, // said once, and once more later
+		{true, 300, "7 1", 20, ""},
+		{true, 300, "7 1", 25, "still no sound"},
+		{true, 300, "7 1", 30, ""},
+		{true, 0, "7 2", 0, ""}, // another song, still silent
 		{true, 300, "7 2", 5, ""},
 		{true, 240_000, "7 2", 10, "leaves again"},
 		{true, 0, "", 0, ""}, // paused
