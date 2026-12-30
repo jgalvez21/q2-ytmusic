@@ -27,6 +27,7 @@ const (
 	nextRange    = 640 << 10 // of the very next song: 20 s of 256 kbps, more than a player fills before it sounds
 	startsMax    = 2
 	startTimeout = 60 * time.Second
+	calm         = 2 * time.Second // after the player's last request, before the next songs are made ready
 	slowStart    = 3 * time.Second // a start the card's log tells of
 )
 
@@ -280,11 +281,13 @@ func (d *daemon) getReady(stop chan struct{}) {
 	}
 }
 
-// settle waits until the song playing has some of itself in memory, for 10 s at most: it comes
-// first. False when the app stops.
+// settle waits until the song playing has plenty of itself in memory, or all that is left, and the
+// player has asked for nothing for a moment: Wi-Fi and the CPU are its own until then, above all
+// after a seek, when it has nothing left to play. False when the app stops.
 func (d *daemon) settle(stop chan struct{}) bool {
-	for began := time.Now(); time.Since(began) < 10*time.Second; {
-		if !d.heads.wantedNow() && (relaying.Load() == 0 || d.ahead.Load() >= aheadLow) {
+	for {
+		quiet := time.Since(time.UnixMilli(d.asked.Load())) > calm
+		if !d.heads.wantedNow() && (relaying.Load() == 0 || quiet && (d.whole.Load() || d.ahead.Load() >= 2*aheadLow)) {
 			return true
 		}
 		select {
@@ -293,5 +296,4 @@ func (d *daemon) settle(stop chan struct{}) bool {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return true
 }

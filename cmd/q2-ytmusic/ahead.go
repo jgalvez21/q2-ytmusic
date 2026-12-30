@@ -152,5 +152,6 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 		pos += got
 		n = songRange
 	}
+	d.whole.Store(true)
 	a.end(io.EOF)
 }
