@@ -101,6 +101,8 @@ func (s *Solver) start(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("solver: %w", err)
 	}
+	// the sound goes first: the player, and the encoder for Bluetooth headphones
+	syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 10)
 	lines := make(chan string, 4)
 	go func() {
 		sc := bufio.NewScanner(stdout)

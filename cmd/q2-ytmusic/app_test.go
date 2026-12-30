@@ -236,6 +236,7 @@ func newRig(t *testing.T, capsWords string) *rig {
 	r.d = newDaemon(r.dir, r.card, r.tmp)
 	r.d.http = srv.Client()
 	r.d.rebuildClient()
+	t.Cleanup(r.d.loads.Wait) // else it writes library.json into the next test
 	return r
 }
 

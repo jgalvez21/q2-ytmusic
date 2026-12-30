@@ -96,6 +96,7 @@ func (d *daemon) watchBluetooth(b *btWatch) {
 		sec, _ = strconv.Atoi(f[3])
 	}
 	linked := btLinked()
+	d.linked.Store(linked)
 	var sent uint32
 	counted := false
 	if linked && song != "" {

@@ -121,12 +121,14 @@ type daemon struct {
 	names     map[string]string      // the playlists those showed, by id
 	signout   time.Time              // Sign Out pressed once: a second press within 5 s signs out
 	stateKV   map[string]map[string]string
-	quality   qualities    // what the relay gave the player (quality.go)
-	ahead     atomic.Int64 // bytes the relay holds for the player (ahead.go)
-	whole     atomic.Bool  // the song's last byte has come
-	asked     atomic.Int64 // when the player last asked for a song's bytes, in Unix ms
-	heard     heard        // what came of the song playing (heard.go)
-	pace      pace         // whether the song plays at its speed (pace.go)
+	quality   qualities      // what the relay gave the player (quality.go)
+	ahead     atomic.Int64   // bytes the relay holds for the player (ahead.go)
+	loads     sync.WaitGroup // library loads, library.json written too (the tests wait for them)
+	linked    atomic.Bool    // Bluetooth headphones are linked (bluetooth.go)
+	whole     atomic.Bool    // the song's last byte has come
+	asked     atomic.Int64   // when the player last asked for a song's bytes, in Unix ms
+	heard     heard          // what came of the song playing (heard.go)
+	pace      pace           // whether the song plays at its speed (pace.go)
 	state     *q2.State
 	likedSet  map[string]bool
 	inLib     map[string]bool // library changes made here since the library was fetched
@@ -290,7 +292,9 @@ func (d *daemon) reloadLibrary() {
 	d.loading, d.loadN, d.loadLiked, d.loadErr = true, 0, false, ""
 	c := d.client
 	d.mu.Unlock()
+	d.loads.Add(1)
 	go func() {
+		defer d.loads.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
 		// each list counts its own: most liked songs are in Songs too, and would count twice

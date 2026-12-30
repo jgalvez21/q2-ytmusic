@@ -38,3 +38,22 @@ func TestBluetoothWatch(t *testing.T) {
 		}
 	}
 }
+
+// With Bluetooth headphones nothing comes at full speed, not even a start or a seek.
+func TestBluetoothPacing(t *testing.T) {
+	d := &daemon{}
+	const kbps256 = 256_000
+	if w := d.pacing(32_000, kbps256, true); w != 0 {
+		t.Errorf("on the jack a start waits %v", w)
+	}
+	if w := d.pacing(32_000, kbps256, false); w != time.Second/4 {
+		t.Errorf("on the jack, ahead: %v", w)
+	}
+	d.linked.Store(true)
+	if w := d.pacing(32_000, kbps256, true); w != time.Second/8 {
+		t.Errorf("with headphones a start: %v", w)
+	}
+	if w := d.pacing(32_000, kbps256, false); w != time.Second/2 {
+		t.Errorf("with headphones, ahead: %v", w)
+	}
+}

@@ -177,7 +177,7 @@ func (h *heads) make(ctx context.Context, id, format string) (head, error) {
 		_, err = d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, func(p []byte) {
 			buf.Write(p)
 			if !h.wantedNow() { // for later: gently, as the rest of a song (ahead.go)
-				pause(ctx, len(p))
+				d.pause(ctx, len(p))
 			}
 		})
 		return size, err
@@ -215,7 +215,7 @@ func (h *heads) more(ctx context.Context, id, format string) error {
 	for pos < end {
 		n, err := h.d.fetchRange(ctx, &k.st, k.size, id, format, pos, end-1, func(p []byte) {
 			data = append(data, p...)
-			pause(ctx, len(p))
+			h.d.pause(ctx, len(p))
 		})
 		if err != nil {
 			return err
@@ -232,9 +232,9 @@ func (h *heads) more(ctx context.Context, id, format string) error {
 }
 
 // pause waits as long as n bytes take at the gentle pace of ahead.go.
-func pause(ctx context.Context, n int) {
+func (d *daemon) pause(ctx context.Context, n int) {
 	select {
-	case <-time.After(time.Duration(n) * time.Second / time.Duration(320_000/8*gentle)):
+	case <-time.After(d.pacing(n, 0, false)):
 	case <-ctx.Done():
 	}
 }

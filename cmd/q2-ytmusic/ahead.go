@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"q2-ytmusic/internal/yt"
@@ -21,7 +22,28 @@ const (
 	aheadLow = 256 << 10  // 8 s of 256 kbps: below it, as fast as it comes
 )
 
-var gentle int64 = 4 // times the song's own bitrate, above aheadLow
+var gentle atomic.Int64 // times the song's own bitrate, above aheadLow
+
+func init() { gentle.Store(4) }
+
+// pacing is how long n bytes of a song of bitrate take, low while less than aheadLow is held: 0 is as
+// fast as they come. With Bluetooth headphones it is never that: a start or a seek took some 640 KB
+// at full speed, on the radio the headphones' sound needs at that very moment.
+func (d *daemon) pacing(n int, bitrate int64, low bool) time.Duration {
+	if bitrate <= 0 {
+		bitrate = 320_000
+	}
+	times := gentle.Load()
+	switch linked := d.linked.Load(); {
+	case low && !linked:
+		return 0
+	case low:
+		times *= 2 // 256 KB/s for 256 kbps
+	case linked:
+		times /= 2
+	}
+	return time.Duration(n) * time.Second / time.Duration(bitrate/8*times)
+}
 
 // ahead is the part of a song that has come and the player hasn't taken.
 type ahead struct {
@@ -99,10 +121,6 @@ func heardKey(id string, st yt.Stream, size int64) string {
 // readAhead fetches [pos, end] of the song into a. A range is asked for only once all of it fits,
 // so its connection never waits for the player.
 func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int64, id, format string, pos, end int64) {
-	rate := int64(st.Bitrate) / 8 * gentle
-	if rate <= 0 {
-		rate = 320_000 / 8 * gentle
-	}
 	key := heardKey(id, st, size)
 	at := pos // of the next bytes to come
 	add := func(p []byte) {
@@ -110,9 +128,9 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 		d.heard.put(key, at, p)
 		at += int64(len(p))
 		a.add(p)
-		if a.size() > aheadLow {
+		if wait := d.pacing(len(p), int64(st.Bitrate), a.size() <= aheadLow); wait > 0 {
 			select {
-			case <-time.After(time.Duration(len(p)) * time.Second / time.Duration(rate)):
+			case <-time.After(wait):
 			case <-ctx.Done():
 			}
 		}

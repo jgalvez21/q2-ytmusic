@@ -62,9 +62,10 @@ func badTube(t *testing.T, r *rig, fault func(w http.ResponseWriter, req *http.R
 	apiBase = front.URL
 	r.d.http = smallReads()
 	r.d.rebuildClient()
-	old, oldGentle := retryPause, gentle
-	retryPause, gentle = time.Millisecond, 1000 // the tests' player takes a song in seconds
-	t.Cleanup(func() { retryPause, gentle = old, oldGentle })
+	old, oldGentle := retryPause, gentle.Load()
+	retryPause = time.Millisecond
+	gentle.Store(1000) // the tests' player takes a song in seconds
+	t.Cleanup(func() { retryPause = old; gentle.Store(oldGentle) })
 	relay := httptest.NewUnstartedServer(http.HandlerFunc(r.d.serveRelay))
 	relay.Config.ConnState = smallWrites
 	relay.Start()
@@ -369,7 +370,7 @@ func TestRelayGentle(t *testing.T) {
 	a := newAhead(make([]byte, aheadLow))
 	began := time.Now()
 	badTube(t, r, func(http.ResponseWriter, *http.Request, int) bool { return false })
-	gentle = 4
+	gentle.Store(4)
 	st := yt.Stream{URL: apiBase + "/video/" + vid(7) + "?itag=140", Itag: 140, Bitrate: 1_000_000}
 	r.d.readAhead(context.Background(), a, st, songSize, vid(7), "m4a", 0, 250_000-1) // 500 KB/s
 	if d := time.Since(began); a.err != io.EOF || d < 400*time.Millisecond || d > 3*time.Second {
