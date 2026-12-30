@@ -74,9 +74,13 @@ func badTube(t *testing.T, r *rig, fault func(w http.ResponseWriter, req *http.R
 }
 
 // Small socket buffers, so the pace of who reads reaches who writes, as with the Q2's little memory.
+// Not smaller: with 16 KB, less than one packet of the loopback (64 KB), Linux 7.0 on GitHub's machines
+// carries only some 150 KB/s, and tests that count on a quick network fail.
+const testBuffer = 32 << 10
+
 func smallWrites(c net.Conn, st http.ConnState) {
 	if st == http.StateNew {
-		c.(*net.TCPConn).SetWriteBuffer(16 << 10)
+		c.(*net.TCPConn).SetWriteBuffer(testBuffer)
 	}
 }
 
@@ -84,7 +88,7 @@ func smallReads() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err == nil {
-			c.(*net.TCPConn).SetReadBuffer(16 << 10)
+			c.(*net.TCPConn).SetReadBuffer(testBuffer)
 		}
 		return c, err
 	}}}
