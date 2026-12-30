@@ -43,6 +43,7 @@ func main() {
 
 	// The relay first: Q2 Pod's "wake" starts the app for a queued song and waits for the socket,
 	// so the relay must already listen once the socket answers.
+	d.linked.Store(btLinked()) // known before the first song
 	d.startRelay()
 	go d.dl.run(d.stop)
 	go d.getReady(d.stop)

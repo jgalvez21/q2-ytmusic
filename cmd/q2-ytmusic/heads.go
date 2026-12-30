@@ -176,9 +176,7 @@ func (h *heads) make(ctx context.Context, id, format string) (head, error) {
 		buf.Reset()
 		_, err = d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, func(p []byte) {
 			buf.Write(p)
-			if !h.wantedNow() { // for later: gently, as the rest of a song (ahead.go)
-				d.pause(ctx, len(p))
-			}
+			d.pause(ctx, len(p), h.wantedNow()) // for later: gently, as the rest of a song (ahead.go)
 		})
 		return size, err
 	}
@@ -215,7 +213,7 @@ func (h *heads) more(ctx context.Context, id, format string) error {
 	for pos < end {
 		n, err := h.d.fetchRange(ctx, &k.st, k.size, id, format, pos, end-1, func(p []byte) {
 			data = append(data, p...)
-			h.d.pause(ctx, len(p))
+			h.d.pause(ctx, len(p), false)
 		})
 		if err != nil {
 			return err
@@ -231,10 +229,14 @@ func (h *heads) more(ctx context.Context, id, format string) error {
 	return nil
 }
 
-// pause waits as long as n bytes take at the gentle pace of ahead.go.
-func (d *daemon) pause(ctx context.Context, n int) {
+// pause waits as long as n bytes take at the pace of ahead.go, low while the player waits for them.
+func (d *daemon) pause(ctx context.Context, n int, low bool) {
+	wait := d.pacing(n, 0, low)
+	if wait <= 0 {
+		return
+	}
 	select {
-	case <-time.After(d.pacing(n, 0, false)):
+	case <-time.After(wait):
 	case <-ctx.Done():
 	}
 }
