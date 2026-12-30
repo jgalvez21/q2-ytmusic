@@ -76,7 +76,7 @@ func badTube(t *testing.T, r *rig, fault func(w http.ResponseWriter, req *http.R
 // Small socket buffers, so the pace of who reads reaches who writes, as with the Q2's little memory.
 func smallWrites(c net.Conn, st http.ConnState) {
 	if st == http.StateNew {
-		c.(*net.TCPConn).SetWriteBuffer(16 << 10)
+		c.(*net.TCPConn).SetWriteBuffer(bufTry())
 	}
 }
 
@@ -84,11 +84,13 @@ func smallReads() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err == nil {
-			c.(*net.TCPConn).SetReadBuffer(16 << 10)
+			c.(*net.TCPConn).SetReadBuffer(bufTry())
 		}
 		return c, err
 	}}}
 }
+
+func bufTry() int { n, _ := strconv.Atoi(os.Getenv("BUF")); return n << 10 }
 
 func askedRange(req *http.Request) (s, e int64) {
 	a, b, _ := strings.Cut(strings.TrimPrefix(req.Header.Get("Range"), "bytes="), "-")

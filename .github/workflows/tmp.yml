@@ -1,0 +1,23 @@
+name: Tmp buffers
+on:
+  push:
+    branches: [tmp-buffers]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        buf: [16, 32, 64, 128]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+      - run: uname -r; cat /proc/sys/net/ipv4/tcp_rmem; ip link show lo
+      - run: go test -v ./cmd/q2-ytmusic
+        env:
+          BUF: ${{ matrix.buf }}
