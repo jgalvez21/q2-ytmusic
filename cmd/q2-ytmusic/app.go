@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"q2-ytmusic/internal/q2"
@@ -115,7 +116,9 @@ type daemon struct {
 	names     map[string]string      // the playlists those showed, by id
 	signout   time.Time              // Sign Out pressed once: a second press within 5 s signs out
 	stateKV   map[string]map[string]string
-	quality   qualities // what the relay gave the player (quality.go)
+	quality   qualities    // what the relay gave the player (quality.go)
+	ahead     atomic.Int64 // bytes the relay holds for the player (ahead.go)
+	pace      pace         // whether the song plays at its speed (pace.go)
 	state     *q2.State
 	likedSet  map[string]bool
 	inLib     map[string]bool // library changes made here since the library was fetched

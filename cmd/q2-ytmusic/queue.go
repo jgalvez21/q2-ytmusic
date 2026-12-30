@@ -228,6 +228,7 @@ func (q *queuer) tick() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.prefetch()
+	q.d.checkPace(q.nowFile(), q.seq, time.Now())
 	if !q.chunked {
 		return
 	}
