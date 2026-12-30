@@ -31,7 +31,7 @@ import (
 
 const (
 	coverPx    = 64  // what the firmware draws
-	coversKept = 450 // of about 4 KB: a window of a long list (winRows)
+	coversKept = 300 // of about 4 KB, for lists opened again
 	coverFirst = 8   // the rows a list's first page waits for: the screen's and a few more
 	coverFails = 3   // failures in a row that mean there is no network: the rest are left
 )
