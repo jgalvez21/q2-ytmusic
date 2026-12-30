@@ -37,7 +37,15 @@ func ytTrack(n int) map[string]any {
 		}
 		return map[string]any{"musicResponsiveListItemFlexColumnRenderer": map[string]any{"text": map[string]any{"runs": []any{r}}}}
 	}
+	var menu []any // as large as YouTube's own, for mem_test.go
+	if os.Getenv("Q2MEM") != "" {
+		for i := range 10 {
+			menu = append(menu, map[string]any{"menuNavigationItemRenderer": map[string]any{"text": map[string]any{"runs": []any{map[string]any{"text": "Start radio"}}},
+				"icon": map[string]any{"iconType": "MIX"}, "trackingParams": strings.Repeat("CIYBEMn0AhgA", 12) + strconv.Itoa(n*i)}})
+		}
+	}
 	return map[string]any{"musicResponsiveListItemRenderer": map[string]any{
+		"menu":             menu,
 		"playlistItemData": map[string]any{"videoId": vid(n)},
 		"flexColumns": []any{col(fmt.Sprintf("Song number %d with a fairly long title for size", n), ""),
 			col(fmt.Sprintf("Artist %d", n%40), "MUSIC_PAGE_TYPE_ARTIST"), col(fmt.Sprintf("Album %d", n%90), "MUSIC_PAGE_TYPE_ALBUM")},

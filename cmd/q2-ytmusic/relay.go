@@ -33,7 +33,7 @@ import (
 const (
 	chunk      = 1 << 20   // a download's range
 	firstRange = 128 << 10 // a song's first range: small, so it starts soon
-	songRange  = 512 << 10 // the next ones: 32 s of 128 kbps, 16 s of 256 kbps
+	songRange  = 256 << 10 // the next ones: 16 s of 128 kbps, 8 s of 256 kbps
 )
 
 var (

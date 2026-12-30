@@ -6,7 +6,7 @@ import "sync"
 // another byte; one to a part that already came (back, or a little ahead) is answered from here at
 // once, without asking YouTube. The pieces are the ones the reading ahead holds (ahead.go), not copies.
 
-const heardMax = 4 << 20 // 2 min of 256 kbps
+const heardMax = 2 << 20 // what is read ahead, and some 30 s of 256 kbps that already played
 
 type piece struct {
 	off  int64
@@ -38,6 +38,13 @@ func (h *heard) put(key string, off int64, p []byte) {
 		h.pieces[0].data = nil
 		h.pieces = h.pieces[1:]
 	}
+}
+
+// drop lets go of it all.
+func (h *heard) drop() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.key, h.pieces, h.n = "", nil, 0
 }
 
 // at is key's bytes from pos on, as many as one piece has; nil when they aren't here.

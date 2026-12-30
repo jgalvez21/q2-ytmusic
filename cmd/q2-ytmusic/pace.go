@@ -66,8 +66,7 @@ func (d *daemon) checkPace(file, seq string, now time.Time) {
 
 // load is what a log line says of the relay, the memory and the CPU.
 func (d *daemon) load(was, is map[string]int64, gone time.Duration) string {
-	return fmt.Sprintf("%d KB of it waiting for the player; %d MB of memory free; CPU:%s",
-		d.ahead.Load()>>10, memFree(), busiest(was, is, gone))
+	return fmt.Sprintf("%d KB of it waiting for the player; %s; CPU:%s", d.ahead.Load()>>10, d.memUse(), busiest(was, is, gone))
 }
 
 // cpuTimes is the CPU time each process has used, by "name pid".
@@ -115,15 +114,4 @@ func busiest(was, is map[string]int64, d time.Duration) string {
 		s += fmt.Sprintf(" %s %d%%", u.name, u.pct)
 	}
 	return s
-}
-
-// memFree is the memory a program could still get, in MB.
-func memFree() int {
-	b, _ := os.ReadFile("/proc/meminfo")
-	_, s, _ := strings.Cut(string(b), "MemAvailable:")
-	if f := strings.Fields(s); len(f) > 0 {
-		n, _ := strconv.Atoi(f[0])
-		return n >> 10
-	}
-	return -1
 }

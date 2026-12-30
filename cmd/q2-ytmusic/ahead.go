@@ -18,8 +18,8 @@ import (
 // waiting for the rest, and once it has aheadLow it takes the song at a gentle pace, not at full speed.
 
 const (
-	aheadMax = 1536 << 10 // 48 s of 256 kbps
-	aheadLow = 256 << 10  // 8 s of 256 kbps: below it, as fast as it comes
+	aheadMax = 1 << 20   // 32 s of 256 kbps
+	aheadLow = 256 << 10 // 8 s of 256 kbps: below it, as fast as it comes
 )
 
 var gentle atomic.Int64 // times the song's own bitrate, above aheadLow

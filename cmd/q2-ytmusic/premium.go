@@ -145,6 +145,10 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	if err != nil {
 		return yt.Stream{}, err
 	}
+	if !p.d.roomForSolver(solver, freeNow()) {
+		p.d.cardLog("premium %s: too little memory, playing 128 kbps; %s", videoID, p.d.memUse())
+		return yt.Stream{}, yt.ErrNoPlayer
+	}
 	c, _ := p.d.yt()
 	cctx, cancel := context.WithTimeout(ctx, premiumTimeout)
 	defer cancel()
@@ -180,6 +184,14 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 		log.Printf("premium %s: %v (falling back to 128k)", videoID, err)
 	}
 	return st, err
+}
+
+// rest ends the solver when no song has needed it for idle; the next one starts it again.
+func (p *premium) rest(idle time.Duration) bool {
+	p.mu.Lock()
+	s := p.solver
+	p.mu.Unlock()
+	return s != nil && s.Rest(idle)
 }
 
 // status is Settings' line for Premium Audio.

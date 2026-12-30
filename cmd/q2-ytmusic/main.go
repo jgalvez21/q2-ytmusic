@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -21,14 +20,14 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.5.2"
+const version = "q2-v1.5.3"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
 	card := flag.String("card", "/mnt/mmc", "the card's root")
 	tmp := flag.String("tmp", "/tmp", "where the firmware's files and the socket live")
 	flag.Parse()
-	debug.SetMemoryLimit(40 << 20) // the Q2 has little RAM beside demo and no swap
+	tuneMemory()
 	q2.SetupLog("q2-" + appID)
 	q2.Card = *card
 	log.Print("start ", version)
@@ -51,6 +50,8 @@ func main() {
 	go q2.Every(time.Second, d.stop, d.showQuality)
 	bt := &btWatch{}
 	go q2.Every(2*time.Second, d.stop, func() { d.watchBluetooth(bt) })
+	mem := &memWatch{}
+	go q2.Every(3*time.Second, d.stop, func() { d.watchMemory(mem, memFree(), time.Now()) })
 	go q2.Every(5*time.Second, d.stop, d.takeFavs)
 	up := d.newUpdater()
 	go q2.Every(3*time.Second, d.stop, func() {

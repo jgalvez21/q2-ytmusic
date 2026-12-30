@@ -30,6 +30,7 @@ type Solver struct {
 	lines  chan string
 	nextID int
 	idle   *time.Timer
+	used   time.Time // the last answer or start
 }
 
 type solveReq struct {
@@ -55,6 +56,7 @@ func (s *Solver) Solve(ctx context.Context, n, sig []string) (map[string]string,
 		}
 	}
 	s.touch()
+	defer func() { s.used = time.Now() }()
 	s.nextID++
 	req, _ := json.Marshal(solveReq{ID: s.nextID, N: n, Sig: sig})
 	if _, err := s.stdin.Write(append(req, '\n')); err != nil {
@@ -184,6 +186,19 @@ func (s *Solver) stopLocked() {
 		s.cmd.Process.Kill()
 	}
 	s.cmd, s.stdin, s.lines = nil, nil, nil
+}
+
+// Rest ends the process if nothing has asked it for idle, and says whether it did.
+func (s *Solver) Rest(idle time.Duration) bool {
+	if !s.mu.TryLock() {
+		return false // it is answering
+	}
+	defer s.mu.Unlock()
+	if s.cmd == nil || time.Since(s.used) < idle {
+		return false
+	}
+	s.stopLocked()
+	return true
 }
 
 // Running is whether the process is up.

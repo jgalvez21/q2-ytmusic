@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,6 +166,7 @@ func newDaemon(dir, card, tmp string) *daemon {
 	d.q = &queuer{d: d, moved: make(chan struct{}, 1)}
 	d.heads = newHeads(d)
 	d.covers = newCovers(d)
+	debug.FreeOSMemory() // library.json's text
 	return d
 }
 
@@ -335,6 +337,7 @@ func (d *daemon) reloadLibrary() {
 		if err := writeJSON(d.path("library.json"), lib, 0o644); err != nil {
 			log.Printf("library.json: %v", err)
 		}
+		debug.FreeOSMemory() // the lists' JSON was several times their size
 		log.Printf("library: %d songs, %d liked", len(songs), len(liked))
 	}()
 }

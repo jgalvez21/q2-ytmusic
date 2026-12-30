@@ -279,10 +279,7 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 		return title, nil, err
 	}
 	d.mu.Lock()
-	if len(d.lists) > 30 {
-		d.lists = map[string]*cachedList{}
-	}
-	d.lists[key] = &cachedList{title: title, tracks: t, at: time.Now()}
+	d.keepList(key, &cachedList{title: title, tracks: t, at: time.Now()})
 	d.mu.Unlock()
 	return title, t, nil
 }
