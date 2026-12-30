@@ -268,6 +268,14 @@ func (s *Streams) Get(ctx context.Context, videoID, format string) (Stream, erro
 	}
 }
 
+// Cached is videoID's stream when Get would answer with it at once.
+func (s *Streams) Cached(videoID, format string) (Stream, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.cache[videoID+"/"+format]
+	return st, ok && time.Until(st.Expires) > 20*time.Minute
+}
+
 // Put keeps st as videoID's stream in format.
 func (s *Streams) Put(videoID, format string, st Stream) {
 	s.mu.Lock()
