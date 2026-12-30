@@ -19,7 +19,7 @@ import (
 // "<list key> <index>" ("inorder" is the same for Play in Order, which isn't a song: a row's URI and
 // Context name its cover), and a held Play/Pause on it sends its Position, "dlone", with that Context.
 // List keys: "lib" (Songs), "liked" (Liked Songs), "pl:<id>", "al:<id>" (an
-// album), "sh:<shelf>" (a shelf's songs, explore.go) and "q:<search>".
+// album), "ar:<id>" (a library artist's songs), "pod:<id>" (a podcast), "sh:<shelf>" (a shelf's songs, explore.go) and "q:<search>".
 
 func info(title, sub string) q2spot.Row { return q2spot.Row{Kind: "info", Title: title, Subtitle: sub} }
 func act(op, title, sub, ctx string) q2spot.Row {
@@ -91,6 +91,15 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 			return q2spot.Fail(q2spot.Bad, "Bad request")
 		}
 		return d.trackPage("pl:"+req.Arg(0), req.Arg(1))
+	case "albums", "artists", "subs", "podcasts":
+		return d.sectionPage(req.Op, req.Arg(0))
+	case "artist":
+		return d.artistPage(req.Arg(0), req.Arg(1))
+	case "podcast":
+		if !yt.ValidPage(req.Arg(0), "") {
+			return q2spot.Fail(q2spot.Bad, "Bad request")
+		}
+		return d.trackPage("pod:"+req.Arg(0), req.Arg(1))
 	case "home":
 		return d.browsePage(yt.HomeID, req.Arg(0))
 	case "explore":
@@ -158,6 +167,10 @@ func (d *daemon) menu() q2spot.Reply {
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
 		list("liked", "Liked Songs", plural(len(lib.Liked), "song"), ""),
 		list("playlists", "Playlists", "", ""),
+		list("albums", "Albums", d.sectionCount("albums", "album"), ""),
+		list("artists", "Artists", d.sectionCount("artists", "artist"), ""),
+		list("subs", "Subscriptions", "Artists you follow", ""),
+		list("podcasts", "Podcasts", d.sectionCount("podcasts", "podcast"), ""),
 		list("downloads", "Downloads", d.dl.summary(), ""),
 		list("settings", "Settings", "", "")}
 	if loading {
@@ -172,7 +185,7 @@ func (d *daemon) menu() q2spot.Reply {
 		return q2spot.Reply{Message: "refresh", Rows: rows}
 	}
 	if lerr != "" {
-		rows[8].Subtitle = lerr
+		rows[len(rows)-1].Subtitle = lerr
 	}
 	return q2spot.Reply{Rows: rows}
 }
@@ -267,6 +280,17 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 		title, t, err = c.AlbumTracks(ctx, key[3:])
 		if errors.Is(err, yt.ErrSignedOut) {
 			title, t, err = c.Anonymous().AlbumTracks(ctx, key[3:])
+		}
+	case strings.HasPrefix(key, "ar:"):
+		title = d.nameOf(key[3:], "Artist")
+		t, err = c.ArtistTracks(ctx, key[3:])
+	case strings.HasPrefix(key, "pod:"):
+		title = d.nameOf(key[4:], "Podcast")
+		t, err = c.PodcastTracks(ctx, key[4:])
+		for i := range t { // the rows don't say whose they are
+			if t[i].Artist == "" {
+				t[i].Artist = title
+			}
 		}
 	case strings.HasPrefix(key, "q:"):
 		title = key[2:]
@@ -398,6 +422,9 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 		lead = append(lead, info("Hold Play/Pause on a song", "to add it to your library"), searchRow)
 	} else {
 		lead = append(lead, act("shuffle", "Shuffle", plural(len(tracks), "song"), key+" 0"))
+	}
+	if id, ok := strings.CutPrefix(key, "ar:"); ok {
+		lead = append(lead, list("page", "Artist's Page", "Albums, top songs and more", strings.TrimPrefix(id, "MPLA")))
 	}
 	lead = append(lead, act("inorder", "Play in Order", "", key+" 0"))
 	if !strings.HasPrefix(key, "q:") {
@@ -591,6 +618,7 @@ func (d *daemon) settingsOp(op string) q2spot.Reply {
 		if !d.signedIn() {
 			return q2spot.Fail(q2spot.Login, "Sign in first")
 		}
+		d.forgetSections()
 		d.reloadLibrary()
 		return q2spot.Reply{Message: "Refreshing your library"}
 	case "signout":

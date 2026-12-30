@@ -74,3 +74,16 @@ func TestLivePages(t *testing.T) {
 	open(show(ExploreID, ""), 0)
 	fmt.Println(seen)
 }
+
+// TestLivePodcast opens a podcast without an account.
+func TestLivePodcast(t *testing.T) {
+	if os.Getenv("Q2YTM_LIVE") == "" {
+		t.Skip("Q2YTM_LIVE not set")
+	}
+	c := New(&http.Client{Timeout: 30 * time.Second}, "", "", "")
+	tr, err := c.PodcastTracks(context.Background(), "MPSPPLxq_lXOUlvQDUNyoBYLkN8aVt5yAwEtG9")
+	if err != nil || len(tr) == 0 || tr[0].Thumb == "" {
+		t.Fatalf("%d episodes, %v", len(tr), err)
+	}
+	fmt.Printf("%d episodes, first %+v\n", len(tr), tr[0])
+}

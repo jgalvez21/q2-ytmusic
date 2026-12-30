@@ -88,13 +88,15 @@ func (c *covers) keptPath(url string) string {
 	return filepath.Join(c.dir, "c", fmt.Sprintf("%016x", h.Sum64()))
 }
 
-// show gives the songs of a reply's rows their files, and waits for the first of the covers: on a
+// show gives the songs (or albums, artists, podcasts) of a reply's rows their files, and waits for the first of the covers: on a
 // list's first page those on screen.
 func (c *covers) show(rows []q2spot.Row, first bool) {
 	list := ""
 	for _, r := range rows {
 		if r.Cover != "" {
-			list, _, _ = listArg(r.Context)
+			if list, _, _ = listArg(r.Context); r.Kind == "list" { // the library's albums, say
+				list = r.URI
+			}
 			break
 		}
 	}

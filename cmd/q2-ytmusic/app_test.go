@@ -139,6 +139,13 @@ func fakeYT(t *testing.T) *httptest.Server {
 			out = map[string]any{"responseContext": in, "actions": []any{map[string]any{"accountName": map[string]any{"runs": []any{map[string]any{"text": "Tester"}}}}}}
 		case ep == "browse" && body["browseId"] == "FEmusic_liked_videos":
 			out = map[string]any{"responseContext": in, "contents": map[string]any{"musicShelfRenderer": map[string]any{"contents": page(0, pageSize, "lib:100")}}}
+		case ep == "browse" && fakeSection[str(body, "browseId")] != nil:
+			out = fakeSection[str(body, "browseId")](r.URL.Query().Get("ctoken"))
+			if out == nil {
+				w.WriteHeader(500)
+				return
+			}
+			out["responseContext"] = in
 		case ep == "browse" && body["browseId"] == "VLLM":
 			// Liked: 50 songs, half of them in the library too
 			out = map[string]any{"responseContext": in, "contents": map[string]any{"musicPlaylistShelfRenderer": map[string]any{"contents": page(libSize-25, libSize+25, "")}}}

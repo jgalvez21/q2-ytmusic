@@ -38,7 +38,8 @@ type Item struct {
 	Params   string // a page's
 	Title    string
 	Subtitle string
-	Track    Track // a song's
+	Thumb    string // a library section's items have it
+	Track    Track  // a song's
 }
 
 // Shelf is a titled row of items. Titles are unique in a page ("" for one without).

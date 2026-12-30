@@ -119,6 +119,7 @@ type daemon struct {
 	loadErr   string // the last fetch's failure
 	lists     map[string]*cachedList
 	pages     map[string]*cachedPage // Home, Explore and what they lead to (explore.go)
+	sections  map[string]*section    // the library's albums, artists and podcasts (library.go)
 	names     map[string]string      // the playlists those showed, by id
 	signout   time.Time              // Sign Out pressed once: a second press within 5 s signs out
 	stateKV   map[string]map[string]string
@@ -234,6 +235,7 @@ func (d *daemon) setAuth(a auth) error {
 		d.lists = map[string]*cachedList{}
 	}
 	d.pages = nil // another account's Home
+	d.sections = nil
 	d.rebuildClient()
 	d.mu.Unlock()
 	d.prem.newAccount()

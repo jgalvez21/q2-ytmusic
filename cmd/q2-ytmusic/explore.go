@@ -189,7 +189,12 @@ func (d *daemon) itemRow(it yt.Item) (q2spot.Row, bool) {
 		return list("pl", it.Title, it.Subtitle, it.ID), true
 	case yt.KindAlbum:
 		return list("album", it.Title, it.Subtitle, it.ID), true
+	case yt.KindPodcast:
+		return list("podcast", it.Title, it.Subtitle, it.ID), true
 	case yt.KindArtist, yt.KindPage:
+		if yt.LibraryArtistID(it.ID) {
+			return list("artist", it.Title, it.Subtitle, it.ID), true
+		}
 		return list("page", it.Title, it.Subtitle, it.ID+"|"+it.Params), true
 	}
 	return q2spot.Row{}, false

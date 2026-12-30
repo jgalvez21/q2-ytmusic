@@ -7,10 +7,13 @@ Deezer and Jellyfin, and it does the following:
   limit. When a round ends it reshuffles and keeps playing (on repeat). Shuffle on Liked Songs or any
   playlist works the same way.
 - **Songs, Liked Songs, Playlists and Search.** Press a song to play that list from it.
+- **Albums, Artists, Subscriptions and Podcasts.** The rest of your library, under Playlists. An artist
+  opens your library's songs of theirs, with a row for the artist's own page; a podcast, its newest 200
+  episodes.
 - **Home and Explore.** Home is your account's own: Listen again, Quick picks, mixes and what else
   YouTube Music picks for you. Explore has new releases, charts, moods and genres, and what's trending.
   Albums, playlists and artists open from both. Hold Play/Pause on a song of a shelf to save it to
-  your library. Podcasts are left out.
+  your library. Podcasts are left out of these two.
 - **Search by artist or title.** An artist's name lists that artist's songs only; a title, the official
   releases with that name. Karaoke, tributes and covers that say so are left out.
 - **Covers in lists.** Each song has its cover at its left, in every list of songs. They come in small,
@@ -34,7 +37,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.5.3-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.6.0-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**. When updating from 1.3 or older, turn
 the Q2 off and on first; later versions start by themselves once the music stops.
 

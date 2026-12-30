@@ -185,6 +185,12 @@ func parsePage(resp map[string]any) page {
 			}
 			return false
 		}
+		if r := asMap(m["musicMultiRowListItemRenderer"]); r != nil {
+			if t, ok := parseEpisode(r); ok {
+				p.tracks = append(p.tracks, t)
+			}
+			return false
+		}
 		if r := asMap(m["musicTwoRowItemRenderer"]); r != nil {
 			if pl, ok := parseTwoRowPlaylist(r); ok && !seen[pl.ID] {
 				seen[pl.ID] = true
