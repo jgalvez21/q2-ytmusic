@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"q2-ytmusic/internal/yt"
@@ -21,9 +22,9 @@ import (
 // (hciplayer, through its ffmpeg) and the cover thread fetches covers with curl; neither can send
 // the headers googlevideo wants or keep up with a stream URL that expires after six hours. So the
 // queue names the relay, which resolves the song when it is asked (and again when YouTube refuses
-// a URL), and fetches it in ranges, which googlevideo serves at full speed. Each range is read whole
-// into memory before the player gets it: the player reads no faster than it plays, and googlevideo
-// drops a connection held open at that pace, which ended songs partway.
+// a URL), and fetches it in ranges, which googlevideo serves at full speed. They are read ahead of
+// the player into memory (ahead.go), never at its pace: it reads no faster than it plays, and
+// googlevideo drops a connection held open at that pace, which ended songs partway.
 //
 //	GET or HEAD /s/<videoId>.m4a   AAC in MP4, with HTTP ranges for seeking
 //	GET or HEAD /s/<videoId>.webm  Opus in WebM
@@ -39,6 +40,7 @@ const (
 var (
 	retryPause = time.Second      // before a failed range is tried again, longer each time (4 at most)
 	outageMax  = 30 * time.Second // how long a range is tried while the network fails
+	stallAfter = 8 * time.Second  // a connection that gives nothing for this long is dropped for a new one
 )
 
 const refusals = 4 // how often a range is tried when YouTube refuses the stream's URL
@@ -47,40 +49,46 @@ const refusals = 4 // how often a range is tried when YouTube refuses the stream
 // it doesn't fit what the player already has.
 var errChanged = errors.New("YouTube changed the stream midway")
 
-// fetchRange reads bytes [pos, end] of id's stream into buf, or the first part of them when the
-// connection drops midway (the caller goes on from there). A failed range is tried again for
+// fetchRange hands bytes [pos, end] of id's stream to emit as they come and says how many came: only
+// the first part of them when the connection drops or stalls midway (the caller goes on from there). A failed range is tried again for
 // outageMax; a refused URL (403, 410) is resolved again, into st, up to refusals times: YouTube now
 // and then refuses a good one.
-func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, format string, pos, end int64, buf *bytes.Buffer) error {
+func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, format string, pos, end int64, emit func([]byte)) (int64, error) {
 	c, streams := d.yt()
 	began, refused := time.Now(), 0
 	for try := 1; ; try++ {
-		buf.Reset()
-		res, err := c.Fetch(ctx, *st, pos, end)
+		var n int64
+		cctx, cancel := context.WithCancel(ctx)
+		res, err := c.Fetch(cctx, *st, pos, end)
 		if err == nil {
 			if res.StatusCode != http.StatusPartialContent && pos > 0 {
 				err = errors.New("the stream started over") // the whole file, not the range
 			} else {
-				_, err = io.Copy(buf, io.LimitReader(res.Body, end-pos+1))
+				n, err = readBody(io.LimitReader(res.Body, end-pos+1), cancel, emit)
+			}
+			if err != nil {
+				cancel() // before Close, which may read on
 			}
 			res.Body.Close()
-			if buf.Len() > 0 {
-				if err != nil {
-					log.Printf("relay %s: dropped at %d, going on: %v", id, pos+int64(buf.Len()), err)
+			if n > 0 {
+				cancel()
+				if err != nil && ctx.Err() == nil {
+					log.Printf("relay %s: dropped at %d, going on: %v", id, pos+n, err)
 				}
-				return nil
+				return n, nil
 			}
 			if err == nil {
 				err = errors.New("the stream gave nothing")
 			}
 		}
+		cancel()
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return 0, ctx.Err()
 		}
 		var ae *yt.APIError
 		if errors.As(err, &ae) && (ae.HTTP == 403 || ae.HTTP == 410) {
 			if refused++; refused >= refusals {
-				return err
+				return 0, err
 			}
 			log.Printf("relay %s at %d: %v (%s, itag %d), asking for a new URL", id, pos, err, st.Client, st.Itag)
 			streams.Forget(id)
@@ -99,13 +107,41 @@ func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, 
 		}
 		pause := time.Duration(min(try, 4)) * retryPause
 		if time.Since(began)+pause > outageMax {
-			return err
+			return 0, err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return 0, ctx.Err()
 		case <-time.After(pause):
 		}
+	}
+}
+
+var errStalled = errors.New("the connection stalled")
+
+// readBody hands body to emit piece by piece, and calls hangUp when none comes for stallAfter.
+func readBody(body io.Reader, hangUp func(), emit func([]byte)) (n int64, err error) {
+	var stalled atomic.Bool
+	t := time.AfterFunc(stallAfter, func() { stalled.Store(true); hangUp() })
+	defer t.Stop()
+	piece := make([]byte, 16<<10)
+	for {
+		k, err := body.Read(piece)
+		t.Stop()
+		if k > 0 {
+			n += int64(k)
+			emit(piece[:k])
+		}
+		if err == io.EOF {
+			return n, nil
+		}
+		if stalled.Load() {
+			return n, errStalled
+		}
+		if err != nil {
+			return n, err
+		}
+		t.Reset(stallAfter)
 	}
 }
 
@@ -217,14 +253,15 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	var buf bytes.Buffer
 	ranged := r.Header.Get("Range")
 	if r.Method == "GET" && (ranged == "" || ranged == "bytes=0-") {
-		err := d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, &buf)
+		keep := func(p []byte) { buf.Write(p) }
+		_, err := d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, keep)
 		if err != nil && ctx.Err() == nil && (st.Itag == yt.PremiumItag || errors.Is(err, errChanged)) {
 			log.Printf("relay %s: 256k refused (%v), playing 128k", id, err)
 			d.cardLog("song %s: no 256 kbps stream (%s), playing 128 kbps", id, plain(err))
 			if st, err = c.Resolve(ctx, id, format); err == nil {
 				streams.Put(id, format, st)
 				if size, err = d.streamSize(ctx, c, st); err == nil {
-					err = d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, &buf)
+					_, err = d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, keep)
 				}
 			}
 		}
@@ -258,26 +295,26 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	if r.Method == "HEAD" {
 		return
 	}
-	n, told := int64(firstRange), false
-	for pos := start; pos <= end; n = songRange {
-		if buf.Len() == 0 {
-			if err := d.fetchRange(ctx, &st, size, id, format, pos, min(pos+n-1, end), &buf); err != nil {
-				if ctx.Err() == nil {
-					log.Printf("relay %s at %d: %v", id, pos, err)
-					d.cardLog("song %s stopped at %d%% (%s, itag %d): %s", id, pos*100/size, st.Client, st.Itag, plain(err))
-				}
-				panic(http.ErrAbortHandler) // a short answer: the player can tell it from the song's end
-			}
+	d.quality.note(id, st, size)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a := newAhead(buf.Bytes())
+	go d.readAhead(ctx, a, st, size, id, format, start+int64(buf.Len()), end)
+	for {
+		p, err := a.take(ctx)
+		if err == io.EOF || ctx.Err() != nil {
+			return
 		}
-		pos += int64(buf.Len())
-		if _, err := w.Write(buf.Bytes()); err != nil {
+		if err != nil {
+			panic(http.ErrAbortHandler) // a short answer: the player can tell it from the song's end
+		}
+		d.ahead.Store(a.size())
+		if _, err := w.Write(p); err != nil {
 			return // the player hung up: a seek, the next song
 		}
-		if !told {
-			told = true
-			d.quality.note(id, st, size)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
 		}
-		buf.Reset()
 	}
 }
 

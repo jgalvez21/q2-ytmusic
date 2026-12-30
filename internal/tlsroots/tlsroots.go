@@ -4,6 +4,7 @@
 package tlsroots
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
@@ -171,7 +172,7 @@ func newTransport(roots *x509.CertPool, timeout time.Duration) *http.Transport {
 		return t
 	}
 	t := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           dialer(timeout),
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		TLSClientConfig:       &tls.Config{RootCAs: roots, Time: Now, MinVersion: tls.VersionTLS12},
@@ -180,4 +181,20 @@ func newTransport(roots *x509.CertPool, timeout time.Duration) *http.Transport {
 		transports[timeout] = t
 	}
 	return t
+}
+
+// readBuffer is each connection's receive buffer. A small one keeps what a server may send at once
+// small: the Q2's Wi-Fi and Bluetooth are one radio, and the relay's pacing (ahead.go) would do
+// nothing if the kernel took a whole range by itself.
+const readBuffer = 64 << 10
+
+func dialer(timeout time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := d.DialContext(ctx, network, addr)
+		if t, ok := c.(*net.TCPConn); ok && err == nil {
+			t.SetReadBuffer(readBuffer)
+		}
+		return c, err
+	}
 }
