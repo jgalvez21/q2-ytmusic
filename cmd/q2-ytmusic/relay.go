@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -258,47 +257,13 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	relaying.Add(1)
 	defer relaying.Add(-1)
 	ctx := r.Context()
-	c, streams := d.yt()
-	st, err := streams.Get(ctx, id, format)
+	d.q.asked(id)
+	h, err := d.heads.get(ctx, id, format, true) // heads.go: mostly ready since the song before
 	if err != nil {
-		log.Printf("relay %s: %v", id, err)
 		http.Error(w, "unavailable", http.StatusBadGateway)
 		return
 	}
-	size, err := d.streamSize(ctx, c, st)
-	if err != nil {
-		streams.Forget(id)
-		log.Printf("relay %s: %v", id, err)
-		http.Error(w, "unavailable", http.StatusBadGateway)
-		return
-	}
-	// The first range comes before the headers: a 256 kbps URL that YouTube won't serve can still
-	// become the 128 kbps stream here, whose length is another.
-	var buf bytes.Buffer
-	ranged := r.Header.Get("Range")
-	if r.Method == "GET" && (ranged == "" || ranged == "bytes=0-") {
-		keep := func(p []byte) { buf.Write(p) }
-		_, err := d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, keep)
-		if err != nil && ctx.Err() == nil && (st.Itag == yt.PremiumItag || errors.Is(err, errChanged)) {
-			log.Printf("relay %s: 256k refused (%v), playing 128k", id, err)
-			d.cardLog("song %s: no 256 kbps stream (%s), playing 128 kbps", id, plain(err))
-			if st, err = c.Resolve(ctx, id, format); err == nil {
-				streams.Put(id, format, st)
-				if size, err = d.streamSize(ctx, c, st); err == nil {
-					_, err = d.fetchRange(ctx, &st, size, id, format, 0, min(firstRange, size)-1, keep)
-				}
-			}
-		}
-		if err != nil {
-			if ctx.Err() == nil {
-				streams.Forget(id)
-				log.Printf("relay %s: %v", id, err)
-				d.cardLog("song %s didn't start: %s", id, plain(err))
-			}
-			http.Error(w, "unavailable", http.StatusBadGateway)
-			return
-		}
-	}
+	st, size, ranged := h.st, h.size, r.Header.Get("Range")
 	start, end := int64(0), size-1
 	status := http.StatusOK
 	if h := ranged; h != "" {
@@ -322,15 +287,19 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	d.quality.note(id, st, size)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d.heard.put(heardKey(id, st, size), 0, buf.Bytes())
-	a := newAhead(buf.Bytes())
+	var have []byte
+	if start < int64(len(h.data)) {
+		have = h.data[start:min(int64(len(h.data)), end+1)]
+	}
+	a := newAhead(have)
+	d.ahead.Store(a.size())
 	asked, waiting := time.Now(), start > 0
 	defer func() {
 		if waiting && time.Since(asked) > slowSeek { // hung up with nothing: the player gave up, or another seek
 			d.cardLog("seek: song %s, to %d%%: nothing in %.1f s", id, start*100/size, time.Since(asked).Seconds())
 		}
 	}()
-	go d.readAhead(ctx, a, st, size, id, format, start+int64(buf.Len()), end)
+	go d.readAhead(ctx, a, st, size, id, format, start+int64(len(have)), end)
 	for {
 		p, err := a.take(ctx)
 		if err == io.EOF || ctx.Err() != nil {

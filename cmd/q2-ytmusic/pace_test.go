@@ -44,3 +44,19 @@ func TestBusiest(t *testing.T) {
 		t.Fatal("nothing read from /proc")
 	}
 }
+
+// A song that stops partway is logged; one that ends is not.
+func TestPaceStopped(t *testing.T) {
+	for at, lines := range map[int]int{45: 1, 238: 0} {
+		r := newRig(t, "urls")
+		now, began := filepath.Join(t.TempDir(), "now"), time.Now()
+		for i, state := range []string{"playing", "playing", "stopped", "stopped"} {
+			os.WriteFile(now, []byte(fmt.Sprintf("7\t3\t%s\t%d\t240\n", state, at)), 0o644)
+			r.d.checkPace(now, "7", began.Add(time.Duration(i)*2*time.Second))
+		}
+		b, _ := os.ReadFile(filepath.Join(r.dir, "log.txt"))
+		if strings.Count(string(b), "stopped at") != lines {
+			t.Errorf("at %d s: log %q", at, b)
+		}
+	}
+}

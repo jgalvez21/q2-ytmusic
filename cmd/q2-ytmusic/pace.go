@@ -32,6 +32,14 @@ func (d *daemon) checkPace(file, seq string, now time.Time) {
 	f := strings.Split(strings.TrimSpace(string(b)), "\t")
 	p := &d.pace
 	if len(f) < 4 || f[0] != seq || f[2] != "playing" {
+		if len(f) >= 5 && f[2] == "stopped" && p.song != "" && p.song == f[0]+" "+f[1] {
+			// stopped by the user or by a fault: the log can't tell, but says where
+			sec, _ := strconv.Atoi(f[3])
+			if length, _ := strconv.Atoi(f[4]); length-sec > 10 {
+				d.cardLog("stopped at %d of %d s, after moving %d s in %d s; %s", sec, length, sec-p.sec,
+					int(now.Sub(p.at)/time.Second), d.load(p.cpu, cpuTimes(), now.Sub(p.at)))
+			}
+		}
 		p.song = ""
 		return
 	}
@@ -50,10 +58,16 @@ func (d *daemon) checkPace(file, seq string, now time.Time) {
 	cpu := cpuTimes()
 	if moved := sec - p.sec; moved < 20 && p.told != song { // 20 of 30 s: a step of 5 either way is no fault
 		p.told = song
-		d.cardLog("slow: the song moved %d s in %d s, at %d s; %d KB of it waiting for the player; %d MB of memory free; CPU:%s", moved,
-			int(gone/time.Second), sec, d.ahead.Load()>>10, memFree(), busiest(p.cpu, cpu, gone))
+		d.cardLog("slow: the song moved %d s in %d s, at %d s; %s", moved,
+			int(gone/time.Second), sec, d.load(p.cpu, cpu, gone))
 	}
 	p.sec, p.at, p.cpu = sec, now, cpu
+}
+
+// load is what a log line says of the relay, the memory and the CPU.
+func (d *daemon) load(was, is map[string]int64, gone time.Duration) string {
+	return fmt.Sprintf("%d KB of it waiting for the player; %d MB of memory free; CPU:%s",
+		d.ahead.Load()>>10, memFree(), busiest(was, is, gone))
 }
 
 // cpuTimes is the CPU time each process has used, by "name pid".

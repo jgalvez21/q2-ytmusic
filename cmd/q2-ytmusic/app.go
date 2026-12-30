@@ -91,6 +91,9 @@ type libCache struct {
 // cardRetry is how long a cookies.txt that couldn't be checked waits for another try.
 var cardRetry = 10 * time.Second
 
+// loadPause is the rest between the library's pages while a song streams.
+var loadPause = 3 * time.Second
+
 type cachedList struct {
 	title  string
 	tracks []yt.Track
@@ -130,6 +133,7 @@ type daemon struct {
 	prem   *premium
 	dl     *downloader
 	q      *queuer
+	heads  *heads
 	covers *covers
 	stop   chan struct{}
 }
@@ -151,7 +155,8 @@ func newDaemon(dir, card, tmp string) *daemon {
 	d.rebuildClient()
 	d.signin = &signin{d: d}
 	d.dl = newDownloader(d)
-	d.q = &queuer{d: d}
+	d.q = &queuer{d: d, moved: make(chan struct{}, 1)}
+	d.heads = newHeads(d)
 	d.covers = newCovers(d)
 	return d
 }
@@ -285,7 +290,15 @@ func (d *daemon) reloadLibrary() {
 		defer cancel()
 		// each list counts its own: most liked songs are in Songs too, and would count twice
 		progress := func(liked bool) func(int) {
-			return func(n int) { d.mu.Lock(); d.loadN, d.loadLiked = n, liked; d.mu.Unlock() }
+			return func(n int) {
+				d.mu.Lock()
+				d.loadN, d.loadLiked = n, liked
+				d.mu.Unlock()
+				// thousands of songs are dozens of large pages: a song that streams meanwhile comes first
+				if relaying.Load() > 0 {
+					time.Sleep(loadPause)
+				}
+			}
 		}
 		songs, err := c.LibrarySongs(ctx, 0, progress(false))
 		var liked []yt.Track

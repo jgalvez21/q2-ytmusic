@@ -175,7 +175,10 @@ func newTransport(roots *x509.CertPool, timeout time.Duration) *http.Transport {
 		DialContext:           dialer(timeout),
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
-		TLSClientConfig:       &tls.Config{RootCAs: roots, Time: Now, MinVersion: tls.VersionTLS12},
+		// sessions are kept: a server met before takes a short handshake, which spares the Q2's slow
+		// CPU most of the work (googlevideo's servers come round again from song to song)
+		TLSClientConfig: &tls.Config{RootCAs: roots, Time: Now, MinVersion: tls.VersionTLS12,
+			ClientSessionCache: tls.NewLRUClientSessionCache(64)},
 	}
 	if roots == pool {
 		transports[timeout] = t
