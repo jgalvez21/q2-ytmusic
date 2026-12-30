@@ -144,6 +144,13 @@ func (dl *downloader) run(stop <-chan struct{}) {
 		dl.mu.Unlock()
 		path, err := dl.fetch(ctx, cur)
 		cancel()
+		if errors.Is(err, context.Canceled) {
+			select {
+			case <-stop: // the app is ending: the song stays first in downloads.json for the next start
+				return
+			default:
+			}
+		}
 		dl.mu.Lock()
 		dl.cancel = nil
 		if len(dl.st.Queue) > 0 && dl.st.Queue[0].ID == cur.ID {

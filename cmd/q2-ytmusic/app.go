@@ -27,7 +27,7 @@ const (
 
 // caps are the words of /tmp/q2-addon.caps this app uses (q2-pod's docs/internals.md#card-apps).
 type caps struct {
-	Pages, Window, Progress, Library, URLs, Fav, Now, Wake, WifiHold, Art, Field bool
+	Pages, Window, Progress, Library, URLs, Fav, Now, Wake, WifiHold, Art, Field, Sleep bool
 }
 
 func readCaps(path string) caps {
@@ -57,6 +57,8 @@ func readCaps(path string) caps {
 			c.Art = true
 		case "field":
 			c.Field = true
+		case "sleep":
+			c.Sleep = true
 		}
 	}
 	return c
@@ -136,13 +138,14 @@ type daemon struct {
 	heads  *heads
 	covers *covers
 	stop   chan struct{}
+	exit   func() // ends the process, for a stop asked for on the Q2 (stop.go)
 }
 
 func newDaemon(dir, card, tmp string) *daemon {
 	tlsroots.SetDateURL("https://music.youtube.com/")
 	d := &daemon{dir: dir, card: card, tmp: tmp, http: tlsroots.Client(30 * time.Second),
 		lists: map[string]*cachedList{}, stateKV: map[string]map[string]string{},
-		state: &q2.State{Path: filepath.Join(tmp, "q2-"+appID+".state")}, stop: make(chan struct{})}
+		state: &q2.State{Path: filepath.Join(tmp, "q2-"+appID+".state")}, stop: make(chan struct{}), exit: func() { os.Exit(0) }}
 	os.MkdirAll(dir, 0o755)
 	d.set = settings{Format: "m4a"}
 	readJSON(d.path("settings.json"), &d.set)

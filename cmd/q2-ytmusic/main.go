@@ -21,7 +21,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.5.0"
+const version = "q2-v1.5.1"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
@@ -36,7 +36,7 @@ func main() {
 
 	d := newDaemon(*dir, *card, *tmp)
 	d.cardLog("started")
-	sock := filepath.Join(*tmp, "q2-"+appID+".browse.sock")
+	sock := d.sockFile()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	go func() { <-sig; d.shutdown(); os.Remove(sock); os.Exit(0) }()

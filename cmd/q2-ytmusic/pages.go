@@ -66,8 +66,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 		d.signin.start()
 		return q2spot.Reply{Message: "Press again for the QR code"}
 	case "stop":
-		go func() { time.Sleep(300 * time.Millisecond); d.shutdown(); os.Exit(0) }()
-		return q2spot.Reply{}
+		return d.stopApp()
 	case "settings":
 		return d.settingsPage()
 	case "fmt", "compat", "premium", "reload", "signout":
@@ -562,7 +561,8 @@ func (d *daemon) settingsPage() q2spot.Reply {
 		rows = append(rows, act("reload", "Refresh Library", plural(len(lib.Songs), "song")+" · "+ago(lib.At), ""),
 			act("signout", "Sign Out", a.Account, ""))
 	}
-	rows = append(rows, info("Version", version))
+	rows = append(rows, act("stop", "Stop YouTube Music", "Pauses its music and frees its memory", ""),
+		info("Version", version))
 	return q2spot.Reply{Rows: rows}
 }
 
