@@ -48,6 +48,8 @@ func main() {
 	go d.getReady(d.stop)
 	go q2.Every(2*time.Second, d.stop, d.q.tick)
 	go q2.Every(time.Second, d.stop, d.showQuality)
+	bt := &btWatch{}
+	go q2.Every(2*time.Second, d.stop, func() { d.watchBluetooth(bt) })
 	go q2.Every(5*time.Second, d.stop, d.takeFavs)
 	up := d.newUpdater()
 	go q2.Every(3*time.Second, d.stop, func() {
