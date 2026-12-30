@@ -123,3 +123,28 @@ func TestSeekManyTimes(t *testing.T) {
 		}
 	}
 }
+
+// Right after a seek the next songs aren't made ready: the song playing has Wi-Fi and the CPU first.
+func TestSettleAfterSeek(t *testing.T) {
+	r := newRig(t, "urls")
+	relaying.Add(1)
+	defer relaying.Add(-1)
+	stop := make(chan struct{})
+	timed := func() time.Duration {
+		began := time.Now()
+		if !r.d.settle(stop) {
+			t.Fatal("stopped")
+		}
+		return time.Since(began)
+	}
+	r.d.ahead.Store(aheadMax)
+	r.d.asked.Store(time.Now().UnixMilli())
+	if d := timed(); d < calm-200*time.Millisecond {
+		t.Fatalf("ready after %v", d)
+	}
+	r.d.ahead.Store(0)
+	time.AfterFunc(500*time.Millisecond, func() { r.d.whole.Store(true) })
+	if d := timed(); d < 300*time.Millisecond || d > 2*time.Second {
+		t.Fatalf("with little in memory: ready after %v", d)
+	}
+}

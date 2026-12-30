@@ -49,8 +49,6 @@ var (
 // waits grow, so a Wi-Fi that is only slow gets its answer in the end.
 var answerWait = []time.Duration{2 * time.Second, 5 * time.Second}
 
-const slowSeek = 2 * time.Second // a seek slower than this goes to the card's log
-
 const refusals = 4 // how often a range is tried when YouTube refuses the stream's URL
 
 // errChanged is a refused stream whose new URL is of another file (128 kbps for 256): the rest of
@@ -293,10 +291,12 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	}
 	a := newAhead(have)
 	d.ahead.Store(a.size())
+	d.whole.Store(false)
+	d.asked.Store(time.Now().UnixMilli())
 	asked, waiting := time.Now(), start > 0
 	defer func() {
-		if waiting && time.Since(asked) > slowSeek { // hung up with nothing: the player gave up, or another seek
-			d.cardLog("seek: song %s, to %d%%: nothing in %.1f s", id, start*100/size, time.Since(asked).Seconds())
+		if waiting { // hung up with nothing: the player gave up, or another seek
+			d.cardLog("seek: song %s, to %d%%: hung up after %.1f s with nothing", id, start*100/size, time.Since(asked).Seconds())
 		}
 	}()
 	go d.readAhead(ctx, a, st, size, id, format, start+int64(len(have)), end)
@@ -308,8 +308,8 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 		if err != nil {
 			panic(http.ErrAbortHandler) // a short answer: the player can tell it from the song's end
 		}
-		if took := time.Since(asked); waiting && took > slowSeek {
-			d.cardLog("seek: song %s, to %d%%: first bytes after %.1f s", id, start*100/size, took.Seconds())
+		if waiting {
+			d.cardLog("seek: song %s, to %d%%: first bytes after %.1f s", id, start*100/size, time.Since(asked).Seconds())
 		}
 		waiting = false
 		d.ahead.Store(a.size())

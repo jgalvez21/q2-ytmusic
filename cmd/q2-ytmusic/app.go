@@ -123,6 +123,8 @@ type daemon struct {
 	stateKV   map[string]map[string]string
 	quality   qualities    // what the relay gave the player (quality.go)
 	ahead     atomic.Int64 // bytes the relay holds for the player (ahead.go)
+	whole     atomic.Bool  // the song's last byte has come
+	asked     atomic.Int64 // when the player last asked for a song's bytes, in Unix ms
 	heard     heard        // what came of the song playing (heard.go)
 	pace      pace         // whether the song plays at its speed (pace.go)
 	state     *q2.State
