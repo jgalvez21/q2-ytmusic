@@ -176,11 +176,28 @@ func (c *Client) askPlayer(ctx context.Context, h http.Header, body any, signedI
 		if v := c.visitorFor(ctx, signedIn, try == 2); v != "" {
 			h.Set("X-Goog-Visitor-Id", v)
 		}
-		resp, err := c.postJSON(ctx, c.YTBase+"/youtubei/v1/player?prettyPrint=false", h, body, "player")
+		resp, err := c.postPlayer(ctx, h, body)
 		if err != nil || !isBotCheck(resp) || try == 2 {
 			return resp, err
 		}
 	}
+}
+
+// playerWait is how long a player request's first try may take. A connection kept from the song before
+// may have died unnoticed (Wi-Fi asleep), and would only be given up after 30 s.
+var playerWait = 4 * time.Second
+
+func (c *Client) postPlayer(ctx context.Context, h http.Header, body any) (map[string]any, error) {
+	u := c.YTBase + "/youtubei/v1/player?prettyPrint=false"
+	first, cancel := context.WithTimeout(ctx, playerWait)
+	resp, err := c.postJSON(first, u, h, body, "player")
+	late := first.Err() != nil
+	cancel()
+	if err == nil || !late || ctx.Err() != nil {
+		return resp, err
+	}
+	c.HTTP.CloseIdleConnections()
+	return c.postJSON(ctx, u, h, body, "player")
 }
 
 func (c *Client) learnVisitor(resp map[string]any) {
