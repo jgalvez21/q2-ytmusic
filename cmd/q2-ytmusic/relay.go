@@ -43,6 +43,15 @@ var (
 	stallAfter = 8 * time.Second  // a connection that gives nothing for this long is dropped for a new one
 )
 
+// answerWait is how long the first tries wait for a range's first bytes, stallAfter the next ones.
+// The Q2's player ends itself, and the music with it, when it waits 6 s for bytes (its own
+// watchdog), and after a seek it has none left: so a connection that went dead unnoticed (Wi-Fi
+// asleep, the radio with the headphones) must be found out and replaced well before that. The
+// waits grow, so a Wi-Fi that is only slow gets its answer in the end.
+var answerWait = []time.Duration{2 * time.Second, 5 * time.Second}
+
+const slowSeek = 2 * time.Second // a seek slower than this goes to the card's log
+
 const refusals = 4 // how often a range is tried when YouTube refuses the stream's URL
 
 // errChanged is a refused stream whose new URL is of another file (128 kbps for 256): the rest of
@@ -59,12 +68,18 @@ func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, 
 	for try := 1; ; try++ {
 		var n int64
 		cctx, cancel := context.WithCancel(ctx)
+		wait := stallAfter
+		if try <= len(answerWait) {
+			wait = min(wait, answerWait[try-1])
+		}
+		var late atomic.Bool
+		first := time.AfterFunc(wait, func() { late.Store(true); cancel() })
 		res, err := c.Fetch(cctx, *st, pos, end)
 		if err == nil {
 			if res.StatusCode != http.StatusPartialContent && pos > 0 {
 				err = errors.New("the stream started over") // the whole file, not the range
 			} else {
-				n, err = readBody(io.LimitReader(res.Body, end-pos+1), cancel, emit)
+				n, err = readBody(io.LimitReader(res.Body, end-pos+1), cancel, func(p []byte) { first.Stop(); emit(p) })
 			}
 			if err != nil {
 				cancel() // before Close, which may read on
@@ -81,9 +96,18 @@ func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, 
 				err = errors.New("the stream gave nothing")
 			}
 		}
+		first.Stop()
 		cancel()
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
+		}
+		if late.Load() {
+			log.Printf("relay %s at %d: no answer in %v, trying a new connection", id, pos, wait)
+			c.HTTP.CloseIdleConnections() // as old as that one, and likely as dead
+			if time.Since(began) > outageMax {
+				return 0, errStalled
+			}
+			continue // it waited enough
 		}
 		var ae *yt.APIError
 		if errors.As(err, &ae) && (ae.HTTP == 403 || ae.HTTP == 410) {
@@ -298,7 +322,14 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 	d.quality.note(id, st, size)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	d.heard.put(heardKey(id, st, size), 0, buf.Bytes())
 	a := newAhead(buf.Bytes())
+	asked, waiting := time.Now(), start > 0
+	defer func() {
+		if waiting && time.Since(asked) > slowSeek { // hung up with nothing: the player gave up, or another seek
+			d.cardLog("seek: song %s, to %d%%: nothing in %.1f s", id, start*100/size, time.Since(asked).Seconds())
+		}
+	}()
 	go d.readAhead(ctx, a, st, size, id, format, start+int64(buf.Len()), end)
 	for {
 		p, err := a.take(ctx)
@@ -308,6 +339,10 @@ func (d *daemon) serveSong(w http.ResponseWriter, r *http.Request, id, format st
 		if err != nil {
 			panic(http.ErrAbortHandler) // a short answer: the player can tell it from the song's end
 		}
+		if took := time.Since(asked); waiting && took > slowSeek {
+			d.cardLog("seek: song %s, to %d%%: first bytes after %.1f s", id, start*100/size, took.Seconds())
+		}
+		waiting = false
 		d.ahead.Store(a.size())
 		if _, err := w.Write(p); err != nil {
 			return // the player hung up: a seek, the next song

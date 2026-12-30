@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"sync"
@@ -44,12 +45,13 @@ func tell(c chan struct{}) {
 	}
 }
 
+// add takes p as it is: it must not change afterwards.
 func (a *ahead) add(p []byte) {
 	if len(p) == 0 {
 		return
 	}
 	a.mu.Lock()
-	a.parts = append(a.parts, append([]byte(nil), p...))
+	a.parts = append(a.parts, p)
 	a.n += int64(len(p))
 	a.mu.Unlock()
 	tell(a.more)
@@ -90,6 +92,10 @@ func (a *ahead) take(ctx context.Context) ([]byte, error) {
 	}
 }
 
+func heardKey(id string, st yt.Stream, size int64) string {
+	return fmt.Sprintf("%s %d %d", id, st.Itag, size)
+}
+
 // readAhead fetches [pos, end] of the song into a. A range is asked for only once all of it fits,
 // so its connection never waits for the player.
 func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int64, id, format string, pos, end int64) {
@@ -97,7 +103,12 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 	if rate <= 0 {
 		rate = 320_000 / 8 * gentle
 	}
+	key := heardKey(id, st, size)
+	at := pos // of the next bytes to come
 	add := func(p []byte) {
+		p = append([]byte(nil), p...)
+		d.heard.put(key, at, p)
+		at += int64(len(p))
 		a.add(p)
 		if a.size() > aheadLow {
 			select {
@@ -106,7 +117,20 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 			}
 		}
 	}
-	for n := int64(firstRange); pos <= end; n = songRange {
+	for n := int64(firstRange); pos <= end; {
+		if p := d.heard.at(key, pos); p != nil {
+			p = p[:min(int64(len(p)), end-pos+1)]
+			for a.size()+int64(len(p)) > aheadMax {
+				select {
+				case <-a.room:
+				case <-ctx.Done():
+					return
+				}
+			}
+			a.add(p)
+			pos += int64(len(p))
+			continue
+		}
 		n = min(n, end-pos+1)
 		for a.size()+n > aheadMax {
 			select {
@@ -115,6 +139,7 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 				return
 			}
 		}
+		at = pos
 		got, err := d.fetchRange(ctx, &st, size, id, format, pos, pos+n-1, add)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -125,6 +150,7 @@ func (d *daemon) readAhead(ctx context.Context, a *ahead, st yt.Stream, size int
 			return
 		}
 		pos += got
+		n = songRange
 	}
 	a.end(io.EOF)
 }
