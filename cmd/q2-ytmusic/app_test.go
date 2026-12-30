@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,6 +67,7 @@ var (
 	tvPremium    bool
 	tvPlayers    []string
 	videoQueries []url.Values
+	videoMu      sync.Mutex
 	premiumS     = strings.Repeat("0123456789abcdef", 7)[:107]
 )
 
@@ -89,7 +91,9 @@ func fakeYT(t *testing.T) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/video/") {
+			videoMu.Lock()
 			videoQueries = append(videoQueries, r.URL.Query())
+			videoMu.Unlock()
 			rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
 			a, b, _ := strings.Cut(rng, "-")
 			s, _ := strconv.ParseInt(a, 10, 64)
@@ -253,7 +257,10 @@ func (r *rig) signIn() {
 		done := !r.d.loading
 		r.d.mu.Unlock()
 		if done {
-			return
+			// it is saved after that, in a moment
+			if _, err := os.Stat(filepath.Join(r.dir, "library.json")); err == nil {
+				return
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

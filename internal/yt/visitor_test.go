@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // YouTube takes a player request without a visitor id for a bot's, and an id can stop being good.
@@ -65,5 +67,27 @@ func TestPlayerAsksForAVisitorFirst(t *testing.T) {
 	players = 0
 	if st := ask(false); st != "OK" || c.anonVisitor != "V3" || players != 3 {
 		t.Fatalf("stale id: %s, %q, %d requests", st, c.anonVisitor, players)
+	}
+}
+
+// A player request that gets no answer, as on a connection that died, is sent again soon.
+func TestPlayerAskedAgain(t *testing.T) {
+	old := playerWait
+	playerWait = 200 * time.Millisecond
+	t.Cleanup(func() { playerWait = old })
+	var n atomic.Int32
+	_, c := newFake(t, func(ep string, b map[string]any, r *http.Request) any {
+		if ep == "player" {
+			if n.Add(1) == 1 {
+				time.Sleep(time.Second)
+			}
+		}
+		return map[string]any{"playabilityStatus": map[string]any{"status": "OK"}, "streamingData": map[string]any{"adaptiveFormats": []any{
+			map[string]any{"itag": 140, "mimeType": "audio/mp4", "url": "https://x/140?expire=4000000000"}}}}
+	})
+	began := time.Now()
+	st, err := c.Resolve(context.Background(), id(6), "m4a")
+	if err != nil || st.Itag != 140 || time.Since(began) > 800*time.Millisecond {
+		t.Fatalf("%+v %v after %v", st, err, time.Since(began))
 	}
 }

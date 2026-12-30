@@ -175,6 +175,7 @@ func newTransport(roots *x509.CertPool, timeout time.Duration) *http.Transport {
 		DialContext:           dialer(timeout),
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
+		IdleConnTimeout:       90 * time.Second, // a shuffle meets a new server at nearly every song
 		// sessions are kept: a server met before takes a short handshake, which spares the Q2's slow
 		// CPU most of the work (googlevideo's servers come round again from song to song)
 		TLSClientConfig: &tls.Config{RootCAs: roots, Time: Now, MinVersion: tls.VersionTLS12,
