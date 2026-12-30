@@ -126,6 +126,7 @@ type daemon struct {
 	prem   *premium
 	dl     *downloader
 	q      *queuer
+	covers *covers
 	stop   chan struct{}
 }
 
@@ -147,6 +148,7 @@ func newDaemon(dir, card, tmp string) *daemon {
 	d.signin = &signin{d: d}
 	d.dl = newDownloader(d)
 	d.q = &queuer{d: d}
+	d.covers = newCovers(d)
 	return d
 }
 

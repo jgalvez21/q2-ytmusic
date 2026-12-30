@@ -143,7 +143,7 @@ func (d *daemon) showShelf(key string, s yt.Shelf, cursor string) q2spot.Reply {
 	}
 	if songs := shelfSongs(s); len(songs) == len(s.Items) {
 		lead = append(lead, act("shuffle", "Shuffle", plural(len(songs), "song"), "sh:"+key+" 0"),
-			act("play", "Play in Order", "", "sh:"+key+" 0"))
+			act("inorder", "Play in Order", "", "sh:"+key+" 0"))
 	}
 	return d.paged(lead, d.shelfRows(key, s), cursor)
 }
@@ -229,5 +229,5 @@ func songRow(key string, i int, t yt.Track, hold string, mine map[string]bool) q
 		sub = "In your library · " + sub
 	}
 	return q2spot.Row{Kind: "action", URI: "play", Title: t.Title, Subtitle: sub,
-		Context: key + " " + strconv.Itoa(i), Position: hold}
+		Context: key + " " + strconv.Itoa(i), Position: hold, Cover: coverOf(t)}
 }

@@ -355,7 +355,7 @@ func TestWindowedSongs(t *testing.T) {
 	r := newRig(t, "urls pages window")
 	r.signIn()
 	p := r.do("songs")
-	if p.Rows[0].URI != "shuffle" || p.Rows[1].URI != "play" || p.Rows[2].URI != "dlall" || p.Rows[3].Context != "lib 0" || p.Message != "pages" {
+	if p.Rows[0].URI != "shuffle" || p.Rows[1].URI != "inorder" || p.Rows[2].URI != "dlall" || p.Rows[3].Context != "lib 0" || p.Message != "pages" {
 		t.Fatalf("first page %+v", p.Rows[:4])
 	}
 	// walk the first window as the firmware does, to its Next page row

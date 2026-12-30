@@ -16,7 +16,8 @@ import (
 
 // The Q2's YouTube Music page over Q2SPOT/1 (q2-pod's docs/librespot.md). A list row's URI is the
 // op it opens and its Context the argument. A song row is an action "play" whose Context is
-// "<list key> <index>", and a held Play/Pause on it sends its Position, "dlone", with that Context.
+// "<list key> <index>" ("inorder" is the same for Play in Order, which isn't a song: a row's URI and
+// Context name its cover), and a held Play/Pause on it sends its Position, "dlone", with that Context.
 // List keys: "lib" (Songs), "liked" (Liked Songs), "pl:<id>", "al:<id>" (an
 // album), "sh:<shelf>" (a shelf's songs, explore.go) and "q:<search>".
 
@@ -76,7 +77,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 	case "dlpause", "dlresume", "dlretry", "dlclear", "dlcancel":
 		return d.dl.op(req.Op)
 	}
-	if !d.signedIn() && req.Op != "search" && req.Op != "play" && req.Op != "shuffle" && req.Op != "dlone" && req.Op != "dlall" && req.Op != "dlid" {
+	if !d.signedIn() && req.Op != "search" && req.Op != "play" && req.Op != "inorder" && req.Op != "shuffle" && req.Op != "dlone" && req.Op != "dlall" && req.Op != "dlid" {
 		return q2spot.Fail(q2spot.Login, "Sign in first")
 	}
 	switch req.Op {
@@ -110,7 +111,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 			return q2spot.Reply{Rows: []q2spot.Row{searchRow}}
 		}
 		return d.trackPage("q:"+q, req.Arg(1))
-	case "play", "shuffle":
+	case "play", "inorder", "shuffle":
 		return d.play(req.Op == "shuffle", req.Arg(0))
 	case "dlone", "dlall":
 		return d.download(req.Op == "dlall", req.Arg(0))
@@ -402,7 +403,7 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 	} else {
 		lead = append(lead, act("shuffle", "Shuffle", plural(len(tracks), "song"), key+" 0"))
 	}
-	lead = append(lead, act("play", "Play in Order", "", key+" 0"))
+	lead = append(lead, act("inorder", "Play in Order", "", key+" 0"))
 	if !strings.HasPrefix(key, "q:") {
 		lead = append(lead, act("dlall", "Download All", "To the card, for playing offline", key+" 0"))
 	}
@@ -450,6 +451,9 @@ func (d *daemon) paged(lead, rows []q2spot.Row, cursor string) q2spot.Reply {
 	}
 	if c.Pages && r.Cursor != "" {
 		r.Message = "pages"
+	}
+	if c.Art {
+		d.covers.show(r.Rows, off%winRows == 0)
 	}
 	return r
 }

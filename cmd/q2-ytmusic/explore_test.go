@@ -38,7 +38,7 @@ func TestHomeAndExplore(t *testing.T) {
 	menu := r.do("menu")
 	home := r.open(row(t, menu, "Home"))
 	picks := r.open(row(t, home, "Quick picks | 100%"))
-	if picks.Rows[0].URI != "shuffle" || picks.Rows[1].URI != "play" || len(picks.Rows) != 32 {
+	if picks.Rows[0].URI != "shuffle" || picks.Rows[1].URI != "inorder" || len(picks.Rows) != 32 {
 		t.Fatalf("quick picks: %d rows %+v", len(picks.Rows), picks.Rows[:3])
 	}
 	// the third song starts the shelf's songs at it
