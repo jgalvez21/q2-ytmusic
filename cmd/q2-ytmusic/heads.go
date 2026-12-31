@@ -36,6 +36,7 @@ type head struct {
 	st   yt.Stream
 	size int64
 	data []byte
+	made time.Time
 }
 
 type starting struct {
@@ -196,7 +197,7 @@ func (h *heads) make(ctx context.Context, id, format string) (head, error) {
 		d.cardLog("slow start: song %s took %.1f s, %.1f of them for its address (%s, itag %d); %d MB of memory free", id,
 			took.Seconds(), resolved.Seconds(), st.Client, st.Itag, memFree())
 	}
-	return head{st, size, buf.Bytes()}, nil
+	return head{st, size, buf.Bytes(), time.Now()}, nil
 }
 
 // more takes a ready song's head to nextRange. Whether it is there, or can't be had now.
@@ -244,8 +245,13 @@ func (d *daemon) pause(ctx context.Context, n int, low bool) {
 // wantedNow is whether the player waits for a song to start.
 func (h *heads) wantedNow() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.waiting > 0 }
 
-// keep drops the heads of other songs than ids.
+// keep drops the heads of other songs than ids, and their streams at 128 kbps: played again, each has
+// another chance of 256. A song near keeps its stream: the player may have some of it already.
 func (h *heads) keep(ids map[string]bool) {
+	if h.d.settings().premiumOn() {
+		_, streams := h.d.yt()
+		streams.ForgetOthers(yt.PremiumItag, ids)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for k := range h.kept {
@@ -253,6 +259,24 @@ func (h *heads) keep(ids map[string]bool) {
 			delete(h.kept, k)
 		}
 	}
+}
+
+// again drops a ready song that isn't at 256 kbps and was made before t, for it to be made again, and
+// says whether it did. Not for a song the player has asked for: the rest of it would be another file.
+func (h *heads) again(id, format string, t time.Time) bool {
+	h.mu.Lock()
+	key := id + "/" + format
+	k, ok := h.kept[key]
+	ok = ok && k.st.Itag != yt.PremiumItag && k.made.Before(t)
+	if ok {
+		delete(h.kept, key)
+	}
+	h.mu.Unlock()
+	if ok {
+		_, streams := h.d.yt()
+		streams.Forget(id)
+	}
+	return ok
 }
 
 // getReady makes the queue's next songs ready, one at a time, whenever the player asks for a song.

@@ -20,7 +20,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.6.0"
+const version = "q2-v1.6.1"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")

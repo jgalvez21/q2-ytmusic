@@ -286,6 +286,17 @@ func (s *Streams) Put(videoID, format string, st Stream) {
 	s.cache[videoID+"/"+format] = st
 }
 
+// ForgetOthers drops the streams that aren't of itag, but for the songs in keep.
+func (s *Streams) ForgetOthers(itag int, keep map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, st := range s.cache {
+		if id, _, _ := strings.Cut(k, "/"); st.Itag != itag && !keep[id] {
+			delete(s.cache, k)
+		}
+	}
+}
+
 // Forget drops videoID's stream, as when googlevideo refused it.
 func (s *Streams) Forget(videoID string) {
 	s.mu.Lock()

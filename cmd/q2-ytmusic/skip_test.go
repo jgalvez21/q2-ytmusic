@@ -21,6 +21,7 @@ sleep ` + load + `
 echo '{"ready":true,"n":true,"sig":true}'
 while read -r l; do
   id=$(echo "$l" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  [ -e ` + filepath.Join(r.tmp, "broken") + ` ] && { echo "{\"id\":$id,\"error\":\"broken\"}"; continue; }
   n=$(echo "$l" | sed 's/.*"n":\["\([^"]*\)"\].*/\1/')
   s=$(echo "$l" | sed 's/.*"sig":\["\([^"]*\)"\].*/\1/')
   printf '{"id":%s,"n":{"%s":"solved"},"sig":{"%s":"signed"}}\n' "$id" "$n" "$s"

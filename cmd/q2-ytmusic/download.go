@@ -306,7 +306,11 @@ func (dl *downloader) fetchTo(ctx context.Context, c *yt.Client, streams *yt.Str
 		if err != nil && !retried && errors.As(err, &ae) && (ae.HTTP == 403 || ae.HTTP == 410) {
 			retried = true
 			streams.Forget(id)
-			if st, err = streams.Get(ctx, id, "m4a"); err == nil {
+			old := st
+			if st, err = renew(ctx, c, streams, st, id, "m4a"); err == nil {
+				if st.Itag != old.Itag || st.Size > 0 && st.Size != size {
+					return errChanged // the rest of it doesn't fit what is saved
+				}
 				continue
 			}
 		}

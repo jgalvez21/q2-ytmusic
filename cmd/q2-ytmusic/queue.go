@@ -199,7 +199,8 @@ func (q *queuer) upcoming(i int) (yt.Track, bool) {
 }
 
 // nextToReady is the first song from the one playing on that isn't ready or, once all are, the very
-// next one (begun) while more of it is wanted. It drops the ready ones the player has left behind,
+// next one (begun) while more of it is wanted. Then come those that got 128 kbps before 256 worked
+// again, one at a time so that the others stay ready. It drops the ready ones the player has left behind,
 // all but the last (Previous).
 func (q *queuer) nextToReady() (id, format string, begun, ok bool) {
 	s := q.d.settings()
@@ -233,7 +234,31 @@ func (q *queuer) nextToReady() (id, format string, begun, ok bool) {
 			return after.ID, format, true, true
 		}
 	}
+	if id, ok := q.at128(format); ok {
+		return id, format, false, true
+	}
 	return "", "", false, false
+}
+
+// at128 drops the first song ahead that was made ready at 128 kbps before 256 worked again, for it to
+// be made again. Under q.mu, so that the player can't ask for it meanwhile (asked).
+func (q *queuer) at128(format string) (string, bool) {
+	t := q.d.prem.back()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	had := map[string]bool{} // what the player has or had just now
+	for i := q.at - 1; i <= q.at; i++ {
+		if s, ok := q.upcoming(i); ok {
+			had[s.ID] = true
+		}
+	}
+	for i := q.at + 1; i <= q.at+readyAhead; i++ {
+		s, ok := q.upcoming(i)
+		if ok && !had[s.ID] && time.Since(q.failed[s.ID]) > time.Minute && q.d.heads.again(s.ID, format, t) {
+			return s.ID, true
+		}
+	}
+	return "", false
 }
 
 func (q *queuer) notReady(id string) {

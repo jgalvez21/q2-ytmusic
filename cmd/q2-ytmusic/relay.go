@@ -113,7 +113,7 @@ func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, 
 			}
 			log.Printf("relay %s at %d: %v (%s, itag %d), asking for a new URL", id, pos, err, st.Client, st.Itag)
 			streams.Forget(id)
-			next, rerr := streams.Get(ctx, id, format)
+			next, rerr := renew(ctx, c, streams, *st, id, format)
 			switch {
 			case rerr != nil:
 				err = rerr
@@ -136,6 +136,19 @@ func (d *daemon) fetchRange(ctx context.Context, st *yt.Stream, size int64, id, 
 		case <-time.After(pause):
 		}
 	}
+}
+
+// renew is a new URL for id's stream st, which YouTube refused. One at 128 kbps stays at 128, also when
+// 256 can be had by now: that is another file.
+func renew(ctx context.Context, c *yt.Client, streams *yt.Streams, st yt.Stream, id, format string) (yt.Stream, error) {
+	if st.Itag == yt.PremiumItag {
+		return streams.Get(ctx, id, format)
+	}
+	next, err := c.Resolve(ctx, id, format)
+	if err == nil {
+		streams.Put(id, format, next)
+	}
+	return next, err
 }
 
 var errStalled = errors.New("the connection stalled")

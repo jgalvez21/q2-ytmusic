@@ -17,8 +17,10 @@ import (
 // Premium audio (256 kbps AAC): YouTube's player, prepared on a computer by Q2 Sync, sits in the
 // app's player/ folder; QuickJS (qjs, shipped with the app) and serve.js answer each stream URL's
 // challenges from it (yt.Solver). Every failure falls back to the 128 kbps stream, so a song always
-// plays: three songs in a row without a 256 kbps stream mark the account as not Premium for an hour,
-// and three failures in a row stop trying for a while.
+// plays: three songs in a row without a 256 kbps stream mark the account as not Premium for a while,
+// and three failures in a row stop trying for one that grows (failPauses). The songs ahead are made
+// ready together, so one moment without Wi-Fi is three failures: the first pause is short. Once
+// 256 kbps works again, the songs ahead that got 128 meanwhile are made ready again (queue.go).
 
 // qjsVersion is the QuickJS the app ships: a player compiled by another can't be loaded.
 const qjsVersion = "quickjs-ng 0.18.0"
@@ -26,9 +28,12 @@ const qjsVersion = "quickjs-ng 0.18.0"
 const (
 	premiumTimeout  = 15 * time.Second
 	notPremiumPause = time.Hour
-	notPremiumSongs = 3 // songs in a row without 256 kbps: some have none, for anyone
-	failPause       = 20 * time.Minute
+	noOfferPause    = 5 * time.Minute // the same for an account that has got 256 kbps since the app started
+	notPremiumSongs = 3               // songs in a row without 256 kbps: some have none, for anyone
 )
+
+// failPauses are the pauses after three failures in a row, and after each one more.
+var failPauses = []time.Duration{time.Minute, 5 * time.Minute, 20 * time.Minute}
 
 type premium struct {
 	d *daemon
@@ -40,6 +45,9 @@ type premium struct {
 	solver    *yt.Solver
 	fails     int
 	pauseTill time.Time
+	pauses    int       // in a row, without a 256 kbps stream between them
+	behind    bool      // songs may have got 128 kbps for a trouble that passes
+	backAt    time.Time // when 256 kbps last worked again after one
 	without   int       // songs in a row YouTube offered no 256 kbps for
 	notPrem   time.Time // until when the account is taken as not Premium
 	lastOK    time.Time
@@ -68,7 +76,7 @@ func (p *premium) load() (yt.PremiumPlayer, error) {
 	}
 	p.player, p.loadErr, p.playerMod = pl, err, st.ModTime()
 	if err == nil {
-		p.fails, p.pauseTill, p.lastErr = 0, time.Time{}, ""
+		p.fails, p.pauses, p.pauseTill, p.lastErr = 0, 0, time.Time{}, ""
 		log.Printf("premium: player %s (STS %d), prepared %s", pl.ID, pl.STS, pl.Made)
 	}
 	return pl, err
@@ -147,6 +155,9 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	}
 	if !p.d.roomForSolver(solver, freeNow()) {
 		p.d.cardLog("premium %s: too little memory, playing 128 kbps; %s", videoID, p.d.memUse())
+		p.mu.Lock()
+		p.behind = true
+		p.mu.Unlock()
 		return yt.Stream{}, yt.ErrNoPlayer
 	}
 	c, _ := p.d.yt()
@@ -158,7 +169,11 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	defer p.mu.Unlock()
 	switch {
 	case err == nil:
-		p.fails, p.without, p.lastOK, p.lastErr = 0, 0, time.Now(), ""
+		if p.behind {
+			p.behind, p.backAt = false, time.Now()
+			p.d.cardLog("premium %s: 256 kbps again", videoID)
+		}
+		p.fails, p.pauses, p.without, p.lastOK, p.lastErr = 0, 0, 0, time.Now(), ""
 		log.Printf("premium %s: 256k in %v", videoID, time.Since(t).Round(time.Millisecond))
 	case errors.Is(err, yt.ErrNotPremium):
 		p.d.cardLog("premium %s: %s", videoID, plain(err))
@@ -166,16 +181,26 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 			break
 		}
 		p.without = 0
-		p.notPrem = time.Now().Add(notPremiumPause)
+		p.behind = true
+		pause := notPremiumPause
+		if !p.lastOK.IsZero() {
+			pause = noOfferPause
+		}
+		p.notPrem = time.Now().Add(pause)
+		p.d.cardLog("premium: not asked for again for %v", pause)
 		p.lastErr = "YouTube didn't offer 256 kbps: is the account Premium?"
 	case ctx.Err() != nil:
 		// the player hung up: not the Premium path's fault
 	default:
 		p.fails++
+		p.behind = true
 		p.lastErr = errText(err)
 		p.d.cardLog("premium %s: %s", videoID, plain(err))
-		if p.fails >= 3 {
-			p.pauseTill = time.Now().Add(failPause)
+		if p.fails >= 3 && !time.Now().Before(p.pauseTill) { // not for each song already under way
+			pause := failPauses[min(p.pauses, len(failPauses)-1)]
+			p.pauses++
+			p.pauseTill = time.Now().Add(pause)
+			p.d.cardLog("premium: paused for %v", pause)
 			if p.solver != nil {
 				p.solver.Stop()
 				p.solver = nil
@@ -229,8 +254,12 @@ func (p *premium) status() string {
 func (p *premium) newAccount() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.fails, p.without, p.pauseTill, p.notPrem, p.lastErr = 0, 0, time.Time{}, time.Time{}, ""
+	p.fails, p.pauses, p.without, p.pauseTill, p.notPrem, p.lastErr = 0, 0, 0, time.Time{}, time.Time{}, ""
+	p.lastOK = time.Time{} // another account may not be Premium
 }
+
+// back is when 256 kbps last worked again after a trouble: a song made ready before may be at 128 for it.
+func (p *premium) back() time.Time { p.mu.Lock(); defer p.mu.Unlock(); return p.backAt }
 
 func (p *premium) stop() {
 	p.mu.Lock()
