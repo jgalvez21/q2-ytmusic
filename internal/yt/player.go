@@ -94,6 +94,9 @@ func (c *Client) Resolve(ctx context.Context, videoID, format string) (Stream, e
 		if ctx.Err() != nil {
 			return Stream{}, ctx.Err()
 		}
+		if Offline(err) {
+			return Stream{}, err // the others would find the same
+		}
 		errs = append(errs, p.Name+": "+err.Error())
 	}
 	return Stream{}, fmt.Errorf("%w (%s)", ErrUnplayable, strings.Join(errs, "; "))
@@ -212,7 +215,7 @@ func (c *Client) Fetch(ctx context.Context, s Stream, start, end int64) (*http.R
 type Streams struct {
 	C *Client
 	// Premium, when set, is tried first: the 256 kbps stream (ResolvePremium). Any error from it
-	// falls back to C.Resolve, so a song always plays.
+	// but Offline falls back to C.Resolve, so a song always plays.
 	Premium func(ctx context.Context, videoID string) (Stream, error)
 
 	mu    sync.Mutex
@@ -251,7 +254,7 @@ func (s *Streams) Get(ctx context.Context, videoID, format string) (Stream, erro
 		if s.Premium != nil {
 			st, err = s.Premium(ctx, videoID)
 		}
-		if err != nil {
+		if err != nil && !Offline(err) {
 			st, err = s.C.Resolve(ctx, videoID, format)
 		}
 		s.mu.Lock()

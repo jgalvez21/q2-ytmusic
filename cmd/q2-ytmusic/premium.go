@@ -19,7 +19,7 @@ import (
 // challenges from it (yt.Solver). Every failure falls back to the 128 kbps stream, so a song always
 // plays: three songs in a row without a 256 kbps stream mark the account as not Premium for a while,
 // and three failures in a row stop trying for one that grows (failPauses). The songs ahead are made
-// ready together, so one moment without Wi-Fi is three failures: the first pause is short. Once
+// ready together, so one moment's trouble is three failures: the first pause is short. Once
 // 256 kbps works again, the songs ahead that got 128 meanwhile are made ready again (queue.go).
 
 // qjsVersion is the QuickJS the app ships: a player compiled by another can't be loaded.
@@ -191,6 +191,8 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 		p.lastErr = "YouTube didn't offer 256 kbps: is the account Premium?"
 	case ctx.Err() != nil:
 		// the player hung up: not the Premium path's fault
+	case yt.Offline(err):
+		// nor is a Wi-Fi that is gone: the song is tried again (heads.go)
 	default:
 		p.fails++
 		p.behind = true

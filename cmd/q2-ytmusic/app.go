@@ -144,6 +144,7 @@ type daemon struct {
 	dl     *downloader
 	q      *queuer
 	heads  *heads
+	out    outage
 	covers *covers
 	stop   chan struct{}
 	exit   func() // ends the process, for a stop asked for on the Q2 (stop.go)
@@ -374,7 +375,7 @@ func errText(err error) string {
 		return "YouTube gave no stream for this song"
 	}
 	s := err.Error()
-	if strings.Contains(s, "no such host") || strings.Contains(s, "network is unreachable") || strings.Contains(s, "connection refused") {
+	if yt.Offline(err) || strings.Contains(s, "no such host") || strings.Contains(s, "network is unreachable") || strings.Contains(s, "connection refused") {
 		return "No internet: check the Q2's Wi-Fi"
 	}
 	if len(s) > 110 {

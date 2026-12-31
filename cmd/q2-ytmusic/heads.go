@@ -31,6 +31,31 @@ const (
 	slowStart    = 3 * time.Second // a start the card's log tells of
 )
 
+// offlineWait is how long a song the player asked for waits for a network that is gone: the player
+// gives up on an answer after 6 s, and goes on to the next song when it gets a refusal.
+const offlineWait = 5 * time.Second
+
+var offlineAgain = 2 * time.Second // between two tries at the songs ahead without a network
+
+// outage is the network gone, for the card's log: one line when it goes and one when it is back.
+type outage struct {
+	mu    sync.Mutex
+	since time.Time
+}
+
+func (d *daemon) noteNetwork(err error) {
+	d.out.mu.Lock()
+	defer d.out.mu.Unlock()
+	switch {
+	case yt.Offline(err) && d.out.since.IsZero():
+		d.out.since = time.Now()
+		d.cardLog("no network: %s", plain(err))
+	case err == nil && !d.out.since.IsZero():
+		d.cardLog("network back after %.0f s", time.Since(d.out.since).Seconds())
+		d.out.since = time.Time{}
+	}
+}
+
 // head is a song ready to start: its stream and first range.
 type head struct {
 	st   yt.Stream
@@ -77,8 +102,23 @@ func (h *heads) good(id, format string) (head, bool) {
 }
 
 // get is the song's head, made now if it isn't ready. player is whether the player waits for it: its
-// requests go before the songs being made ready.
+// requests go before the songs being made ready, and wait offlineWait for a network that is gone.
 func (h *heads) get(ctx context.Context, id, format string, player bool) (head, error) {
+	till := time.Now().Add(offlineWait)
+	for {
+		k, err := h.once(ctx, id, format, player)
+		if !player || !yt.Offline(err) || time.Until(till) < 300*time.Millisecond {
+			return k, err
+		}
+		select {
+		case <-time.After(300 * time.Millisecond):
+		case <-ctx.Done():
+			return head{}, ctx.Err()
+		}
+	}
+}
+
+func (h *heads) once(ctx context.Context, id, format string, player bool) (head, error) {
 	if k, ok := h.good(id, format); ok {
 		return k, nil
 	}
@@ -161,6 +201,11 @@ func (h *heads) make(ctx context.Context, id, format string) (head, error) {
 	fail := func(err error) (head, error) {
 		streams.Forget(id)
 		log.Printf("relay %s: %v", id, err)
+		if yt.Offline(err) {
+			d.noteNetwork(err)
+			c.HTTP.CloseIdleConnections() // of a Wi-Fi that is gone: dead when it is back
+			return head{}, err
+		}
 		d.cardLog("song %s didn't start: %s", id, plain(err))
 		return head{}, err
 	}
@@ -193,6 +238,7 @@ func (h *heads) make(ctx context.Context, id, format string) (head, error) {
 	if err != nil {
 		return fail(err)
 	}
+	d.noteNetwork(nil)
 	if took := time.Since(began); took > slowStart && h.wantedNow() {
 		d.cardLog("slow start: song %s took %.1f s, %.1f of them for its address (%s, itag %d); %d MB of memory free", id,
 			took.Seconds(), resolved.Seconds(), st.Client, st.Itag, memFree())
@@ -300,6 +346,14 @@ func (d *daemon) getReady(stop chan struct{}) {
 				_, err = d.heads.get(ctx, id, format, false)
 			}
 			cancel()
+			if yt.Offline(err) {
+				select {
+				case <-stop:
+					return
+				case <-time.After(offlineAgain):
+				}
+				continue // the same song again: it is no fault of its own
+			}
 			if err != nil {
 				d.q.notReady(id)
 			}
