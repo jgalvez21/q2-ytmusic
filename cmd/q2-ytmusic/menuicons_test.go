@@ -165,4 +165,5 @@ func TestPicturesRemoved(t *testing.T) {
 	if got := r.cover(songs[3]); !strings.HasPrefix(got, "https://") {
 		t.Errorf("a song's cover is %.40q", got)
 	}
+	eventually(t, "covers never settled", settled(r.d.covers)) // else they come into a folder being removed
 }
