@@ -165,6 +165,9 @@ func (p *premium) resolve(ctx context.Context, videoID string) (yt.Stream, error
 	defer cancel()
 	t := time.Now()
 	st, err := c.ResolvePremium(cctx, solver, pl, videoID)
+	if err == nil {
+		p.d.still256(videoID)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
@@ -258,6 +261,16 @@ func (p *premium) newAccount() {
 	defer p.mu.Unlock()
 	p.fails, p.pauses, p.without, p.pauseTill, p.notPrem, p.lastErr = 0, 0, 0, time.Time{}, time.Time{}, ""
 	p.lastOK = time.Time{} // another account may not be Premium
+}
+
+// last is when YouTube last gave this sign-in 256 kbps, for the log.
+func (p *premium) last() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.lastOK.IsZero() {
+		return "no song asked for got 256 kbps since the app started"
+	}
+	return "a song last got 256 kbps " + time.Since(p.lastOK).Round(time.Second).String() + " before"
 }
 
 // back is when 256 kbps last worked again after a trouble: a song made ready before may be at 128 for it.

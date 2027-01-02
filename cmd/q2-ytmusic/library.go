@@ -83,6 +83,7 @@ func (d *daemon) fetchSection(op string, s *section, c *yt.Client) {
 		log.Printf("%s: %v", op, err)
 		return
 	}
+	d.taken(c)
 	debug.FreeOSMemory()
 	log.Printf("%s: %d", op, len(items))
 }

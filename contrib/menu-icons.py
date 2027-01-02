@@ -122,7 +122,13 @@ def settings(p):  # sliders
         p.ring(x, y, 4)
 
 
-ICONS = dict(shuffle=shuffle, search=search, home=home, explore=explore, songs=note, liked=liked,
+def signin(p):  # an arrow into a door
+    p.line((34, 15), (47, 15), (47, 49), (34, 49))
+    p.line((15, 32), (36, 32))
+    p.line((27, 23), (36, 32), (27, 41))
+
+
+ICONS = dict(signin=signin, shuffle=shuffle, search=search, home=home, explore=explore, songs=note, liked=liked,
              playlists=playlists, albums=albums, artists=artists, subs=subs, podcasts=podcasts,
              downloads=downloads, settings=settings)
 

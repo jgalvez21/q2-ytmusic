@@ -3,6 +3,7 @@ package yt
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -184,14 +185,14 @@ func TestPlaylists(t *testing.T) {
 
 func TestSignedOut(t *testing.T) {
 	_, c := newFake(t, func(ep string, body map[string]any, _ *http.Request) any { return 401 })
-	if _, err := c.LibrarySongs(context.Background(), 0, nil); err != ErrSignedOut {
+	if _, err := c.LibrarySongs(context.Background(), 0, nil); !errors.Is(err, ErrSignedOut) {
 		t.Errorf("401: %v", err)
 	}
 	_, c = newFake(t, func(ep string, body map[string]any, _ *http.Request) any {
 		return map[string]any{"responseContext": map[string]any{"serviceTrackingParams": []any{map[string]any{
 			"params": []any{map[string]any{"key": "logged_in", "value": "0"}}}}}}
 	})
-	if _, err := c.Account(context.Background()); err != ErrSignedOut {
+	if _, err := c.Account(context.Background()); !errors.Is(err, ErrSignedOut) {
 		t.Errorf("logged_in 0: %v", err)
 	}
 }

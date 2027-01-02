@@ -38,7 +38,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.7.0-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.7.1-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**. When updating from 1.3 or older, turn
 the Q2 off and on first; later versions start by themselves once the music stops.
 
@@ -50,7 +50,8 @@ The app signs in with your browser's YouTube Music cookies, the same way ytmusic
 2. On a computer on the same Wi-Fi, open the address shown on the Q2 (or scan the code with a phone
    and open that address on the computer) and follow the steps on the page: copy the `cookie`
    request header of a `browse` request on music.youtube.com and paste it there. Type the PIN if
-   it asks for one.
+   it asks for one. Sign in from a private window and close it without signing out: an everyday
+   browser keeps renewing its sign-in, and the Q2's copy can end sooner.
 
 Alternative: save the cookies as `cookies.txt` (a Netscape cookies file, or just the Cookie header)
 in the card's `.ytmusic` folder, then open the app. The file is read and then deleted.

@@ -32,7 +32,7 @@ func TestMenuIcons(t *testing.T) {
 		seen[got] = row.Title
 	}
 	files, _ := menuIcons.ReadDir("icons")
-	if len(files) != len(menu) {
+	if len(files) != len(menu)+1 { // and Sign In Again: refused_test.go
 		t.Errorf("%d icons for %d rows", len(files), len(menu))
 	}
 	// no row of the pages below takes one of the menu's icons, and they stay while lists come and go

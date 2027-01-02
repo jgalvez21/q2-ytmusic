@@ -260,7 +260,7 @@ func (c *Client) ask(ctx context.Context, ep string, body map[string]any, query 
 	if err != nil {
 		var ae *APIError
 		if c.SignedIn() && errors.As(err, &ae) && (ae.HTTP == 401 || ae.HTTP == 403) {
-			return nil, ErrSignedOut
+			return nil, fmt.Errorf("%w (%v)", ErrSignedOut, ae) // with what YouTube said, for the log
 		}
 		return nil, err
 	}

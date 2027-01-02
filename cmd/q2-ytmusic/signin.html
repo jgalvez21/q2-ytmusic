@@ -29,12 +29,14 @@
 <p class="lead">The Q2 uses your browser's YouTube Music sign-in. Copy it once from a computer; it stays on the Q2's card only.</p>
 
 <ol>
-  <li>On a computer, open <code>music.youtube.com</code> and make sure you're signed in.</li>
+  <li>On a computer, open a <b>private window</b> (Firefox: <code>Ctrl+Shift+P</code>, Chrome: <code>Ctrl+Shift+N</code>), go to
+    <code>music.youtube.com</code> there and sign in. <span class="small">A sign-in copied from your everyday window can stop working on the Q2 sooner, because the browser keeps renewing it.</span></li>
   <li>Press <code>F12</code> (Mac: <code>⌥⌘I</code>) and open the <b>Network</b> tab. Type <code>browse</code> in its filter box.</li>
   <li>Click <b>Library</b> on the page, then click the <code>browse</code> request that appears.</li>
   <li>Under <b>Request Headers</b>, find <b>cookie:</b>, right-click its value and copy it.
     <span class="small">(Or right-click the request → Copy → Copy as cURL: that works too.)</span></li>
   <li>Paste it below. If this page is on your phone, open the same address on the computer instead and type the PIN.</li>
+  <li>Once the Q2 is signed in, close the private window <b>without signing out</b>.</li>
 </ol>
 
 <form id="f">

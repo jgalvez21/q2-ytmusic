@@ -130,9 +130,7 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 }
 
 func (d *daemon) menu() q2spot.Reply {
-	if !d.signedIn() {
-		d.cardSignIn()
-	}
+	d.cardSignIn() // over an old sign-in too: Q2 Sync's Sign in may find the app running
 	if !d.signedIn() {
 		row := act("signin", "Sign In", "From a phone or computer on this Wi-Fi", "")
 		if d.signin.active() {
@@ -141,15 +139,14 @@ func (d *daemon) menu() q2spot.Reply {
 			row.Subtitle = msg
 		}
 		settings := list("settings", "Settings", "", "")
-		d.covers.noIcons([]q2spot.Row{settings})
+		d.covers.noIcons([]q2spot.Row{settings, {URI: "signin"}})
 		return q2spot.Reply{Message: "refresh", Rows: []q2spot.Row{row,
 			info("Or copy cookies.txt to the card's", ".ytmusic folder and open this page again"),
 			searchRow, settings}}
 	}
-	d.signin.stop()
 	lib := d.library()
 	d.mu.Lock()
-	loading, n, onLiked, lerr := d.loading, d.loadN, d.loadLiked, d.loadErr
+	loading, n, onLiked, lerr, refused := d.loading, d.loadN, d.loadLiked, d.loadErr, d.refused
 	d.mu.Unlock()
 	all := lib.Songs // the library alone: Liked Songs has a page and a shuffle of its own
 	shuffleSub := plural(len(all), "song")
@@ -177,8 +174,9 @@ func (d *daemon) menu() q2spot.Reply {
 		list("podcasts", "Podcasts", d.sectionCount("podcasts", "podcast"), ""),
 		list("downloads", "Downloads", d.dl.summary(), ""),
 		list("settings", "Settings", "", "")}
+	again, message := d.signInAgain(refused)
 	if d.caps().Art {
-		d.covers.icons(rows)
+		d.covers.icons(append(again, rows...))
 	}
 	if loading {
 		if onLiked {
@@ -189,12 +187,28 @@ func (d *daemon) menu() q2spot.Reply {
 				rows[5].Subtitle = "After Songs"
 			}
 		}
-		return q2spot.Reply{Message: "refresh", Rows: rows}
+		return q2spot.Reply{Message: "refresh", Rows: append(again, rows...)}
 	}
-	if lerr != "" {
+	if lerr != "" && !refused {
 		rows[len(rows)-1].Subtitle = lerr
 	}
-	return q2spot.Reply{Rows: rows}
+	return q2spot.Reply{Message: message, Rows: append(again, rows...)}
+}
+
+// signInAgain is the row over the menu while YouTube refuses the sign-in, and the reply's message.
+func (d *daemon) signInAgain(refused bool) ([]q2spot.Row, string) {
+	if !refused {
+		d.signin.stop()
+		return nil, ""
+	}
+	if d.signin.active() {
+		return []q2spot.Row{{Kind: "remote", Title: "Sign In Again", Subtitle: "Scan the code with your phone"}}, "refresh"
+	}
+	why := d.signin.result()
+	if why == "" {
+		why = "YouTube refused this Q2's sign-in"
+	}
+	return []q2spot.Row{act("signin", "Sign In Again", why, "")}, ""
 }
 
 // cardSignIn takes a cookies.txt (or a pasted Cookie header in it) copied to the app's folder.
@@ -228,6 +242,7 @@ func (d *daemon) cardSignIn() {
 		}
 		d.signin.fail("cookies.txt: " + errText(err))
 	} else {
+		d.signin.fail("")
 		log.Printf("signed in from cookies.txt as %s", name)
 	}
 	os.Remove(p) // the cookies are in auth.json now, or no good
@@ -351,6 +366,7 @@ func (d *daemon) playlists() ([]yt.Track, error) {
 		d.noteErr(err)
 		return nil, err
 	}
+	d.taken(c)
 	l = &cachedList{at: time.Now()}
 	for _, p := range pls {
 		l.tracks = append(l.tracks, yt.Track{ID: p.ID, Title: p.Title, Artist: p.Subtitle})

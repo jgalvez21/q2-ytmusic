@@ -2,6 +2,7 @@ package yt
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func TestExploreSignedOut(t *testing.T) {
 	if s, err := c.BrowsePage(context.Background(), ExploreID, ""); err != nil || len(s) != 1 {
 		t.Errorf("Explore: %v %v", s, err)
 	}
-	if _, err := c.BrowsePage(context.Background(), HomeID, ""); err != ErrSignedOut {
+	if _, err := c.BrowsePage(context.Background(), HomeID, ""); !errors.Is(err, ErrSignedOut) {
 		t.Errorf("Home: %v", err)
 	}
 }

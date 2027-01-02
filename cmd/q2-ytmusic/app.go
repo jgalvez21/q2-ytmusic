@@ -137,6 +137,10 @@ type daemon struct {
 	likedSet  map[string]bool
 	inLib     map[string]bool // library changes made here since the library was fetched
 
+	refused bool      // YouTube no longer takes the sign-in: the menu offers another
+	toldAt  time.Time // when the card's log last said so
+	tell256 bool      // the log says when a song still gets 256 kbps with that sign-in
+
 	cardTry time.Time // when cookies.txt last failed for want of a network
 
 	signin *signin
@@ -237,6 +241,7 @@ func (d *daemon) setAuth(a auth) error {
 	}
 	d.pages = nil // another account's Home
 	d.sections = nil
+	d.refused, d.loadErr = false, ""
 	d.rebuildClient()
 	d.mu.Unlock()
 	d.prem.newAccount()
@@ -268,13 +273,44 @@ func (d *daemon) setState(part string, kv map[string]string) {
 	}
 }
 
-// signedOut handles YouTube refusing the cookies: the sign-in is kept (a network fault can look
-// like one), but the menu says so until a fetch works again.
+// noteErr handles YouTube refusing the cookies: the sign-in is kept (a network fault can look
+// like one), but the menu offers to sign in again until a fetch works or a new one is in.
 func (d *daemon) noteErr(err error) {
-	if errors.Is(err, yt.ErrSignedOut) {
-		d.mu.Lock()
-		d.loadErr = "YouTube refused the sign-in: sign in again"
-		d.mu.Unlock()
+	if !errors.Is(err, yt.ErrSignedOut) {
+		return
+	}
+	d.mu.Lock()
+	tell := !d.refused || time.Since(d.toldAt) > time.Hour
+	d.refused = true
+	if tell {
+		d.toldAt, d.tell256 = time.Now(), true
+	}
+	d.mu.Unlock()
+	if tell {
+		d.cardLog("YouTube refused the sign-in: %s; %s", plain(err), d.prem.last())
+	}
+}
+
+// still256 notes in the card's log that a song got 256 kbps with a sign-in a list was refused:
+// then the sign-in is good, and the fault is in how the lists are asked for.
+func (d *daemon) still256(videoID string) {
+	d.mu.Lock()
+	tell := d.refused && d.tell256
+	if tell {
+		d.tell256 = false
+	}
+	d.mu.Unlock()
+	if tell {
+		d.cardLog("premium %s: 256 kbps though YouTube refused the sign-in for a list", videoID)
+	}
+}
+
+// taken notes that YouTube took the sign-in of c.
+func (d *daemon) taken(c *yt.Client) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.client == c {
+		d.refused = false
 	}
 }
 
@@ -331,6 +367,9 @@ func (d *daemon) reloadLibrary() {
 			return
 		}
 		d.lib = libCache{At: time.Now(), Songs: songs, Liked: liked}
+		if d.client == c {
+			d.refused = false
+		}
 		d.likedSet = map[string]bool{}
 		for _, t := range liked {
 			d.likedSet[t.ID] = true
