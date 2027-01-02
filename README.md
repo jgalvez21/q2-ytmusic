@@ -19,6 +19,10 @@ Deezer and Jellyfin, and it does the following:
 - **Icons.** Every row without a cover has a simple icon at its left, in the menu and on every other page.
 - **Covers in lists.** Each song has its cover at its left, in every list of songs. They come in small,
   one at a time while music streams, and are kept in the Q2's memory, not on the card.
+- **Lyrics** on Now Playing's own lyrics page (swipe the cover), lit word by word when they can be had so,
+  else line by line. They come from [LRCLIB](https://lrclib.net), which is asked for each song's title and
+  artist without your account, and from YouTube Music itself when LRCLIB has none with times. They're
+  fetched ahead, while the song before plays. **Settings → Lyrics** turns them off.
 - **Streaming** through the Q2's own player, with seeking, covers and Now Playing.
 - **Downloads.** Hold Play/Pause on a song to save it to the card, or use **Download All** on a list.
   Files are tagged M4A in `YouTube Music/<Artist>/<Album>/`, the Q2's library scans them in, and a
@@ -38,7 +42,7 @@ continue past one queue of about 1,500 songs.
 
 ## Install
 
-Unzip `q2-ytmusic-v1.7.4-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
+Unzip `q2-ytmusic-v1.8.0-*.zip` at the root of the Q2's microSD card. That creates a hidden `.ytmusic`
 folder. Put the card back and open **Streaming → YouTube Music**. When updating from 1.3 or older, turn
 the Q2 off and on first; later versions start by themselves once the music stops.
 
@@ -85,6 +89,7 @@ The player stays on your card: it isn't in this repository or its releases.
 - **Stream Format**: AAC (m4a, default) or Opus (WebM).
 - **Compatibility Mode**: if songs show but stay silent, this repackages the audio as plain AAC
   through the Q2's ffmpeg. Seeking doesn't work in this mode.
+- **Lyrics**: on by default (above).
 - **Refresh Library**: reloads Songs and Liked Songs. The app also does this on its own once a day.
 
 ## When YouTube changes things
@@ -114,7 +119,8 @@ Q2 Sync uses (`build-qjs.sh wasm`): both must be the same version, since bytecod
 the QuickJS that wrote it. Both builds are reproducible byte for byte.
 
 `Q2YTM_LIVE=1 go test ./internal/yt -run Live -v` opens Explore and Home on the real YouTube Music,
-without an account.
+without an account. `Q2YTM_LIVE=1 go test ./internal/lyrics ./internal/yt -run 'TestLive$|LiveLyrics' -v`
+does the same for lyrics.
 
 To run the solver tests, put `qjs` (`build-qjs.sh host`), `solver/serve.js`, a compiled
 `player.qbc` and its `answers.json` in a folder and set `Q2YTM_SOLVER` to it.

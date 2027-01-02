@@ -118,6 +118,10 @@ func fakeYT(t *testing.T) *httptest.Server {
 			w.Write(buf)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.Header.Get("X-Goog-FieldMask") != "" {
+			w.Write([]byte("{}")) // no lyrics, by LRCLIB or by YouTube Music
+			return
+		}
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		ep := strings.TrimPrefix(r.URL.Path, "/youtubei/v1/")

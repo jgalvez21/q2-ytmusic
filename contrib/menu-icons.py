@@ -169,6 +169,12 @@ def compat(p):  # a plug
     p.line((32, 42), (32, 51))
 
 
+def lyrics(p):  # a speech bubble with lines
+    p.line((15, 17), (49, 17), (49, 41), (32, 41), (23, 50), (23, 41), (15, 41), (15, 17))
+    p.line((23, 25), (41, 25), w=3)
+    p.line((23, 33), (35, 33), w=3)
+
+
 def again(p):  # a circular arrow
     p.arc(32, 33, 16, 30, 327)
     p.line((47, 13), (47, 26), (34, 26))
@@ -228,7 +234,7 @@ def following(p):
     p.line((36, 20), (48, 32), (36, 44))
 
 
-ICONS = dict(signout=signout, page=page, play=play, pause=pause, premium=premium, fmt=fmt, compat=compat,
+ICONS = dict(signout=signout, page=page, play=play, pause=pause, premium=premium, fmt=fmt, compat=compat, lyrics=lyrics,
              reload=again, stop=stop, info=info, cancel=cancel, clear=clear, done=done, add=add, addto=addto,
              lib=lib, prev=prev, next=following,
              signin=signin, shuffle=shuffle, search=search, home=home, explore=explore, songs=note, liked=liked,

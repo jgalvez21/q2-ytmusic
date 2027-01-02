@@ -20,7 +20,7 @@ import (
 	"q2-ytmusic/internal/q2spot"
 )
 
-const version = "q2-v1.7.4"
+const version = "q2-v1.8.0"
 
 func main() {
 	dir := flag.String("dir", "/mnt/mmc/.ytmusic", "the app's folder on the card")
@@ -46,6 +46,7 @@ func main() {
 	d.startRelay()
 	go d.dl.run(d.stop)
 	go d.getReady(d.stop)
+	go d.lyrics.run(d.stop)
 	go q2.Every(2*time.Second, d.stop, d.q.tick)
 	go q2.Every(time.Second, d.stop, d.showQuality)
 	bt := &btWatch{}

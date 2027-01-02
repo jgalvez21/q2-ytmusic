@@ -75,7 +75,7 @@ func (d *daemon) answer(req q2spot.Request) q2spot.Reply {
 		return d.stopApp()
 	case "settings":
 		return d.settingsPage()
-	case "fmt", "compat", "premium", "reload", "signout":
+	case "fmt", "compat", "premium", "lyrics", "reload", "signout":
 		return d.settingsOp(req.Op)
 	case "downloads":
 		return d.dl.page(d.caps())
@@ -126,7 +126,7 @@ func (d *daemon) answer(req q2spot.Request) q2spot.Reply {
 		}
 		return d.trackPage("q:"+q, req.Arg(1))
 	case "play", "inorder", "shuffle":
-		return d.play(req.Op == "shuffle", req.Arg(0))
+		return d.play(req.Op, req.Arg(0))
 	case "dlone", "dlall":
 		return d.download(req.Op == "dlall", req.Arg(0))
 	case "npsong", "song", "lib", "like", "addto", "addpl", "newpl", "save", "dlid":
@@ -529,7 +529,8 @@ func listArg(arg string) (key string, i int, ok bool) {
 	return arg[:j], v, true
 }
 
-func (d *daemon) play(shuffle bool, arg string) q2spot.Reply {
+func (d *daemon) play(op, arg string) q2spot.Reply {
+	shuffle := op == "shuffle"
 	key, i, ok := listArg(arg)
 	if !ok {
 		return q2spot.Fail(q2spot.Bad, "Bad request")
@@ -551,6 +552,7 @@ func (d *daemon) play(shuffle bool, arg string) q2spot.Reply {
 	if i >= len(tracks) {
 		return q2spot.Fail(q2spot.Unavailable, "Nothing to play")
 	}
+	d.lyrics.pressed(tracks[i], op == "play") // the others ask for no song of their own
 	if err := d.q.start(tracks, i, shuffle); err != nil {
 		return q2spot.Fail(q2spot.Error, errText(err))
 	}
@@ -606,8 +608,13 @@ func (d *daemon) settingsPage() q2spot.Reply {
 	if s.Compat {
 		compat = "On: AAC through the Q2's ffmpeg, no seeking"
 	}
+	words := "Off"
+	if s.lyricsOn() {
+		words = "On Now Playing, word by word if found so"
+	}
 	rows := []q2spot.Row{act("premium", "Premium Audio", d.prem.status(), ""),
-		act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, "")}
+		act("fmt", "Stream Format", format, ""), act("compat", "Compatibility Mode", compat, ""),
+		act("lyrics", "Lyrics", words, "")}
 	if a.Cookie != "" {
 		rows = append(rows, act("reload", "Refresh Library", plural(len(lib.Songs), "song")+" · "+ago(lib.At), ""),
 			act("signout", "Sign Out", a.Account, ""))
@@ -637,6 +644,14 @@ func (d *daemon) settingsOp(op string) q2spot.Reply {
 			return q2spot.Reply{Message: "Premium Audio off: 128 kbps from the next song"}
 		}
 		return q2spot.Reply{Message: "Premium Audio on: 256 kbps from the next song"}
+	case "lyrics":
+		on := !s.lyricsOn()
+		s.Lyrics = &on
+		d.saveSettings(s)
+		if !on {
+			return q2spot.Reply{Message: "Lyrics off from the next songs you play"}
+		}
+		return q2spot.Reply{Message: "Lyrics on from the next songs you play"}
 	case "compat":
 		s.Compat = !s.Compat
 		d.saveSettings(s)

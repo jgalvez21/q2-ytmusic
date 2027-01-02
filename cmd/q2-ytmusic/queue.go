@@ -149,7 +149,10 @@ func (q *queuer) writeChunk(lo, from int) error {
 	}
 	q.seq = strconv.FormatInt(time.Now().UnixNano(), 10)
 	q.lo, q.hi, q.at = lo, hi, from
-	tell(q.moved) // the song it starts at is made ready before the firmware asks for it
+	tell(q.moved)               // the song it starts at is made ready before the firmware asks for it
+	os.RemoveAll(q.lyricsDir()) // the last queue's, by their places in it
+	q.leave("")
+	tell(q.d.lyrics.moved)
 	q.chunked = (hi < len(q.all) || q.repeat) && c.Now
 	q.ended = time.Time{}
 	q.saveThumbs()
@@ -172,6 +175,7 @@ func (q *queuer) asked(id string) {
 		}
 	}
 	tell(q.moved)
+	tell(q.d.lyrics.moved)
 }
 
 // upcoming is the song at i of the queue, going on into the next round of a shuffle.
@@ -203,11 +207,7 @@ func (q *queuer) upcoming(i int) (yt.Track, bool) {
 // again, one at a time so that the others stay ready. It drops the ready ones the player has left behind,
 // all but the last (Previous).
 func (q *queuer) nextToReady() (id, format string, begun, ok bool) {
-	s := q.d.settings()
-	format = "m4a"
-	if s.Format == "opus" && !s.Compat {
-		format = "opus"
-	}
+	format = q.d.settings().streamFormat()
 	q.mu.Lock()
 	var ids []string
 	after, _ := q.upcoming(q.at + 1)

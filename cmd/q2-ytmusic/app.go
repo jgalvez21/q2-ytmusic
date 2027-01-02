@@ -71,9 +71,19 @@ type settings struct {
 	Compat bool   `json:"compat"` // stream as ADTS AAC through the Q2's ffmpeg
 	// Premium is the 256 kbps stream for a Premium account (premium.go); nil is on.
 	Premium *bool `json:"premium,omitempty"`
+	// Lyrics are left for Now Playing (songlyrics.go); nil is on.
+	Lyrics *bool `json:"lyrics,omitempty"`
 }
 
 func (s settings) premiumOn() bool { return s.Premium == nil || *s.Premium }
+
+// streamFormat is the format songs are made ready in.
+func (s settings) streamFormat() string {
+	if s.Format == "opus" && !s.Compat {
+		return "opus"
+	}
+	return "m4a"
+}
 
 // auth is the saved sign-in, auth.json on the card (readable by the app alone).
 type auth struct {
@@ -152,6 +162,7 @@ type daemon struct {
 	heads  *heads
 	out    outage
 	covers *covers
+	lyrics *songLyrics
 	stop   chan struct{}
 	exit   func() // ends the process, for a stop asked for on the Q2 (stop.go)
 }
@@ -176,6 +187,7 @@ func newDaemon(dir, card, tmp string) *daemon {
 	d.q = &queuer{d: d, moved: make(chan struct{}, 1)}
 	d.heads = newHeads(d)
 	d.covers = newCovers(d)
+	d.lyrics = newSongLyrics(d)
 	debug.FreeOSMemory() // library.json's text
 	return d
 }

@@ -219,6 +219,11 @@ func (d *daemon) songPage(t yt.Track) q2spot.Reply {
 	song.URI, song.Context, song.Cover = "now", t.ID, coverOf(t)
 	rows := []q2spot.Row{song, lib, like,
 		list("addto", "Add to Playlist…", "", t.ID), dl}
+	if s := d.lyricsText(t.ID); s != "" {
+		words := info("Lyrics: "+s, "Swipe the cover in Now Playing")
+		words.URI = "lyrics"
+		rows = append(rows, words)
+	}
 	if q, ok := d.quality.of(t.ID); ok {
 		got := info("Received: "+q.String(), q.measured(t.Seconds))
 		got.URI = "fmt"
