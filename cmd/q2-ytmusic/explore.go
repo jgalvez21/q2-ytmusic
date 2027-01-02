@@ -101,7 +101,12 @@ func (d *daemon) browsePage(arg, cursor string) q2spot.Reply {
 		for _, it := range s.Items[:min(3, len(s.Items))] {
 			names = append(names, it.Title)
 		}
-		rows = append(rows, list("shelf", s.Title, strings.Join(names, ", "), key))
+		row := list("shelf", s.Title, strings.Join(names, ", "), key)
+		row.Icon = "page"
+		if len(s.Items) > 0 {
+			row.Icon = kindIcons[s.Items[0].Kind]
+		}
+		rows = append(rows, row)
 	}
 	return d.paged(nil, rows, cursor)
 }
@@ -136,7 +141,7 @@ func (d *daemon) showShelf(key string, s yt.Shelf, cursor string) q2spot.Reply {
 	var lead []q2spot.Row
 	if s.More != nil {
 		if row, ok := d.itemRow(*s.More); ok {
-			row.Title, row.Subtitle = "Show All", ""
+			row.Title, row.Subtitle, row.Icon = "Show All", "", "page"
 			lead = append(lead, row)
 			d.nameList(s.More.ID, s.Title)
 		}
@@ -195,7 +200,9 @@ func (d *daemon) itemRow(it yt.Item) (q2spot.Row, bool) {
 		if yt.LibraryArtistID(it.ID) {
 			return list("artist", it.Title, it.Subtitle, it.ID), true
 		}
-		return list("page", it.Title, it.Subtitle, it.ID+"|"+it.Params), true
+		row := list("page", it.Title, it.Subtitle, it.ID+"|"+it.Params)
+		row.Icon = kindIcons[it.Kind]
+		return row, true
 	}
 	return q2spot.Row{}, false
 }

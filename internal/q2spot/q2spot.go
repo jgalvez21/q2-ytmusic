@@ -145,7 +145,8 @@ func ParseRequest(b []byte) (Request, error) {
 type Row struct {
 	Kind, URI, Title, Subtitle, Context, Position string
 
-	Cover string // where the row's cover is, for the app alone: never sent
+	// for the app alone, never sent: where the row's cover is, and its icon if that isn't its URI's
+	Cover, Icon string
 }
 
 type Reply struct {

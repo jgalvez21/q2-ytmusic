@@ -516,7 +516,9 @@ func (dl *downloader) page(c caps) q2spot.Reply {
 		rows = append(rows, act("dlretry", "Retry Failed", plural(n, "song")+": "+dl.st.Failed[n-1].Err, ""),
 			act("dlclear", "Clear Failed", "", ""))
 	}
-	rows = append(rows, info(plural(len(dl.done), "song")+" on the card", "In Library and Folders → "+musicFolder))
+	card := info(plural(len(dl.done), "song")+" on the card", "In Library and Folders → "+musicFolder)
+	card.URI = "done"
+	rows = append(rows, card)
 	msg := ""
 	if len(dl.st.Queue) > 0 {
 		msg = "refresh"

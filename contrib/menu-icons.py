@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the menu's icons, cmd/q2-ytmusic/icons/<op>.jpg: a white line drawing on a dark square, for
+"""Draw the icons of the app's rows, cmd/q2-ytmusic/icons/<name>.jpg (menuicons.go says which row has which): a white line drawing on a dark square, for
 light and dark themes alike (the firmware takes only JPEGs here, so nothing can be see-through).
 
     menu-icons.py        needs Pillow; run it only to change a drawing, the JPEGs are in git"""
@@ -128,7 +128,110 @@ def signin(p):  # an arrow into a door
     p.line((27, 23), (36, 32), (27, 41))
 
 
-ICONS = dict(signin=signin, shuffle=shuffle, search=search, home=home, explore=explore, songs=note, liked=liked,
+def signout(p):  # an arrow out of it
+    p.line((30, 15), (17, 15), (17, 49), (30, 49))
+    p.line((28, 32), (49, 32))
+    p.line((40, 23), (49, 32), (40, 41))
+
+
+def page(p):  # a page of shelves: a grid
+    for x in (17, 35):
+        for y in (17, 35):
+            p.line((x, y), (x + 12, y), (x + 12, y + 12), (x, y + 12), (x, y))
+
+
+def play(p):
+    p.line((23, 16), (48, 32), (23, 48), (23, 16))
+
+
+def pause(p):
+    p.line((24, 17), (24, 47), w=6)
+    p.line((40, 17), (40, 47), w=6)
+
+
+def premium(p):  # a star
+    p.line(*[(32 + r * math.sin(math.radians(a)), 33 - r * math.cos(math.radians(a)))
+             for a, r in ((36 * i, (18, 8)[i % 2]) for i in range(11))])
+
+
+def fmt(p):  # a wave of sound
+    for x, h in ((15, 4), (23.5, 11), (32, 17), (40.5, 9), (49, 4)):
+        p.line((x, 32 - h), (x, 32 + h))
+
+
+def compat(p):  # a plug
+    p.line((25, 14), (25, 24))
+    p.line((39, 14), (39, 24))
+    p.line((18, 25), (46, 25))
+    p.line((21, 25), (21, 31))
+    p.line((43, 25), (43, 31))
+    p.arc(32, 31, 11, 0, 180)
+    p.line((32, 42), (32, 51))
+
+
+def again(p):  # a circular arrow
+    p.arc(32, 33, 16, 30, 327)
+    p.line((47, 13), (47, 26), (34, 26))
+
+
+def stop(p):  # a power button
+    p.arc(32, 34, 16, -50, 230)
+    p.line((32, 13), (32, 31))
+
+
+def info(p):
+    p.ring(32, 32, 17)
+    p.dot(32, 24, 2.6)
+    p.line((32, 31), (32, 41))
+
+
+def cancel(p):
+    p.line((19, 19), (45, 45))
+    p.line((45, 19), (19, 45))
+
+
+def clear(p):  # a bin
+    p.line((16, 21), (48, 21))
+    p.line((26, 20), (26, 15), (38, 15), (38, 20))
+    p.line((20, 21), (22, 49), (42, 49), (44, 21))
+    p.line((32, 28), (32, 42))
+
+
+def done(p):
+    p.ring(32, 32, 17)
+    p.line((24, 33), (30, 39), (41, 26))
+
+
+def add(p):
+    p.line((32, 16), (32, 48))
+    p.line((16, 32), (48, 32))
+
+
+def addto(p):  # a playlist and a plus
+    for y, x in ((19, 48), (29, 48), (39, 28)):
+        p.line((15, y), (x, y))
+    p.line((43, 36), (43, 52))
+    p.line((35, 44), (51, 44))
+
+
+def lib(p):  # a bookmark
+    p.line((20, 15), (44, 15), (44, 49), (32, 39), (20, 49), (20, 15))
+
+
+def prev(p):
+    p.line((48, 32), (16, 32))
+    p.line((28, 20), (16, 32), (28, 44))
+
+
+def following(p):
+    p.line((16, 32), (48, 32))
+    p.line((36, 20), (48, 32), (36, 44))
+
+
+ICONS = dict(signout=signout, page=page, play=play, pause=pause, premium=premium, fmt=fmt, compat=compat,
+             reload=again, stop=stop, info=info, cancel=cancel, clear=clear, done=done, add=add, addto=addto,
+             lib=lib, prev=prev, next=following,
+             signin=signin, shuffle=shuffle, search=search, home=home, explore=explore, songs=note, liked=liked,
              playlists=playlists, albums=albums, artists=artists, subs=subs, podcasts=podcasts,
              downloads=downloads, settings=settings)
 

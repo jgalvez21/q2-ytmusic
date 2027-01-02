@@ -59,8 +59,8 @@ func TestCoversInLists(t *testing.T) {
 	for i, row := range p.Rows {
 		got := r.cover(row)
 		if i < 3 { // Shuffle, Play in Order, Download All
-			if got != "" {
-				t.Errorf("%s has a cover", row.Title)
+			if got != icon(iconOf(row)) {
+				t.Errorf("%s has no icon", row.Title)
 			}
 			continue
 		}

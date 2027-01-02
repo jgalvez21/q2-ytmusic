@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -25,15 +26,21 @@ func (r *rig) open(x q2spot.Row) q2spot.Reply {
 	if x.Kind != "list" {
 		r.t.Fatalf("%q is %s", x.Title, x.Kind)
 	}
+	args := []string{x.Context}
 	if x.Context == "" {
-		return r.do(x.URI)
+		args = nil
 	}
-	return r.do(x.URI, x.Context)
+	p := r.do(x.URI, args...)
+	if r.d.caps().Art {
+		r.pictured(x.Title, p.Rows)
+	}
+	return p
 }
 
 func TestHomeAndExplore(t *testing.T) {
 	gotFeedback = nil
-	r := newRig(t, "urls now fav pages window")
+	r := newRig(t, "urls now fav pages window art field")
+	r.d.covers.get = func(_ context.Context, u string) ([]byte, error) { return []byte(u), nil }
 	r.signIn()
 	menu := r.do("menu")
 	home := r.open(row(t, menu, "Home"))

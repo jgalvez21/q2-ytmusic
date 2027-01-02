@@ -212,12 +212,17 @@ func (d *daemon) songPage(t yt.Track) q2spot.Reply {
 	d.dl.mu.Lock()
 	if p, ok := d.dl.done[t.ID]; ok && exists(p) {
 		dl = info("On the card", "In "+musicFolder)
+		dl.URI = "done"
 	}
 	d.dl.mu.Unlock()
-	rows := []q2spot.Row{info(t.Title, subtitle(t)), lib, like,
+	song := info(t.Title, subtitle(t))
+	song.URI, song.Context, song.Cover = "now", t.ID, coverOf(t)
+	rows := []q2spot.Row{song, lib, like,
 		list("addto", "Add to Playlist…", "", t.ID), dl}
 	if q, ok := d.quality.of(t.ID); ok {
-		rows = append(rows, info("Received: "+q.String(), q.measured(t.Seconds)))
+		got := info("Received: "+q.String(), q.measured(t.Seconds))
+		got.URI = "fmt"
+		rows = append(rows, got)
 	}
 	return q2spot.Reply{Rows: rows}
 }

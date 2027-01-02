@@ -29,7 +29,7 @@ func list(op, title, sub, ctx string) q2spot.Row {
 	return q2spot.Row{Kind: "list", URI: op, Title: title, Subtitle: sub, Context: ctx}
 }
 
-var searchRow = q2spot.Row{Kind: "search", Title: "Search", Subtitle: "A song or an artist"}
+var searchRow = q2spot.Row{Kind: "search", URI: "search", Title: "Search", Subtitle: "A song or an artist"}
 
 func plural(n int, one string) string {
 	if n == 1 {
@@ -59,6 +59,12 @@ func (d *daemon) handle(req q2spot.Request) (r q2spot.Reply) {
 			r = q2spot.Fail(q2spot.Error, "Something went wrong")
 		}
 	}()
+	r = d.answer(req)
+	d.pictures(req, r.Rows)
+	return r
+}
+
+func (d *daemon) answer(req q2spot.Request) q2spot.Reply {
 	switch req.Op {
 	case "menu":
 		return d.menu()
@@ -134,15 +140,13 @@ func (d *daemon) menu() q2spot.Reply {
 	if !d.signedIn() {
 		row := act("signin", "Sign In", "From a phone or computer on this Wi-Fi", "")
 		if d.signin.active() {
-			row = q2spot.Row{Kind: "remote", Title: "Sign In", Subtitle: "Scan the code with your phone"}
+			row = q2spot.Row{Kind: "remote", URI: "signin", Title: "Sign In", Subtitle: "Scan the code with your phone"}
 		} else if msg := d.signin.result(); msg != "" {
 			row.Subtitle = msg
 		}
-		settings := list("settings", "Settings", "", "")
-		d.covers.noIcons([]q2spot.Row{settings, {URI: "signin"}})
 		return q2spot.Reply{Message: "refresh", Rows: []q2spot.Row{row,
 			info("Or copy cookies.txt to the card's", ".ytmusic folder and open this page again"),
-			searchRow, settings}}
+			searchRow, list("settings", "Settings", "", "")}}
 	}
 	lib := d.library()
 	d.mu.Lock()
@@ -159,10 +163,8 @@ func (d *daemon) menu() q2spot.Reply {
 		shuffleSub = lerr
 	}
 	// Search second: as the first row, the firmware shows it only as a small glass in the title bar
-	search := searchRow
-	search.URI = "search" // for its icon alone: the firmware opens its keyboard whatever it is
-	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, menuShuffle),
-		search,
+	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, "lib 0"),
+		searchRow,
 		list("home", "Home", "Picked for you", ""),
 		list("explore", "Explore", "New releases, charts, moods & genres", ""),
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
@@ -175,9 +177,6 @@ func (d *daemon) menu() q2spot.Reply {
 		list("downloads", "Downloads", d.dl.summary(), ""),
 		list("settings", "Settings", "", "")}
 	again, message := d.signInAgain(refused)
-	if d.caps().Art {
-		d.covers.icons(append(again, rows...))
-	}
 	if loading {
 		if onLiked {
 			rows[5].Subtitle = fmt.Sprintf("Updating… %d", n)
@@ -202,7 +201,7 @@ func (d *daemon) signInAgain(refused bool) ([]q2spot.Row, string) {
 		return nil, ""
 	}
 	if d.signin.active() {
-		return []q2spot.Row{{Kind: "remote", Title: "Sign In Again", Subtitle: "Scan the code with your phone"}}, "refresh"
+		return []q2spot.Row{{Kind: "remote", URI: "signin", Title: "Sign In Again", Subtitle: "Scan the code with your phone"}}, "refresh"
 	}
 	why := d.signin.result()
 	if why == "" {
@@ -447,7 +446,9 @@ func (d *daemon) trackPage(key, cursor string) q2spot.Reply {
 		lead = append(lead, act("shuffle", "Shuffle", plural(len(tracks), "song"), key+" 0"))
 	}
 	if id, ok := strings.CutPrefix(key, "ar:"); ok {
-		lead = append(lead, list("page", "Artist's Page", "Albums, top songs and more", strings.TrimPrefix(id, "MPLA")))
+		page := list("page", "Artist's Page", "Albums, top songs and more", strings.TrimPrefix(id, "MPLA"))
+		page.Icon = "artists"
+		lead = append(lead, page)
 	}
 	lead = append(lead, act("inorder", "Play in Order", "", key+" 0"))
 	if !strings.HasPrefix(key, "q:") {
@@ -497,9 +498,6 @@ func (d *daemon) paged(lead, rows []q2spot.Row, cursor string) q2spot.Reply {
 	}
 	if c.Pages && r.Cursor != "" {
 		r.Message = "pages"
-	}
-	if c.Art {
-		d.covers.show(r.Rows, off%winRows == 0)
 	}
 	return r
 }

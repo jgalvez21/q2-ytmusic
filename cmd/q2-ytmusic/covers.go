@@ -64,12 +64,13 @@ type covers struct {
 	fails   int
 	list    string                       // the list shown last
 	rows    map[string]map[string]string // each list's row files and the cover each is for
+	iconed  map[string]string            // the row files that are an icon now, and which
 	prev    string                       // the list before it, still on screen while the next is made
 }
 
 func newCovers(d *daemon) *covers {
 	c := &covers{dir: filepath.Join(d.tmp, "q2-"+appID+".art"), playing: func() bool { return relaying.Load() > 0 },
-		kept: map[string]bool{}, missing: map[string]bool{}, jobs: map[string]*coverJob{}, rows: map[string]map[string]string{}}
+		kept: map[string]bool{}, missing: map[string]bool{}, jobs: map[string]*coverJob{}, rows: map[string]map[string]string{}, iconed: map[string]string{}}
 	c.get = func(ctx context.Context, url string) ([]byte, error) { return getCover(ctx, d.http, url) }
 	os.RemoveAll(c.dir)
 	return c
@@ -88,19 +89,10 @@ func (c *covers) keptPath(url string) string {
 	return filepath.Join(c.dir, "c", fmt.Sprintf("%016x", h.Sum64()))
 }
 
-// show gives the songs (or albums, artists, podcasts) of a reply's rows their files, and waits for the first of the covers: on a
-// list's first page those on screen.
-func (c *covers) show(rows []q2spot.Row, first bool) {
-	list := ""
-	for _, r := range rows {
-		if r.Cover != "" {
-			if list, _, _ = listArg(r.Context); r.Kind == "list" { // the library's albums, say
-				list = r.URI
-			}
-			break
-		}
-	}
-	if list == "" {
+// show gives the rows of a reply for list their files, each its cover or its icon (menuicons.go), and
+// waits for the first of the covers: on a list's first page those on screen.
+func (c *covers) show(list string, rows []q2spot.Row, first bool) {
+	if len(rows) == 0 {
 		return
 	}
 	c.mu.Lock()
@@ -117,10 +109,14 @@ func (c *covers) show(rows []q2spot.Row, first bool) {
 		c.rows[list] = mine
 	}
 	for _, r := range rows {
+		file := rowFile(r)
 		if r.Cover == "" {
+			if icon := iconOf(r); icon != "" {
+				mine[file] = iconURL + icon
+				c.putIcon(icon, file)
+			}
 			continue
 		}
-		file := rowFile(r)
 		mine[file] = r.Cover
 		if c.kept[r.Cover] {
 			c.put(c.keptPath(r.Cover), file)
@@ -150,7 +146,7 @@ func (c *covers) show(rows []q2spot.Row, first bool) {
 		defer c.mu.Unlock()
 		for f := range old {
 			if now := c.rows[list]; now == nil || now[f] == "" {
-				os.Remove(filepath.Join(c.dir, f))
+				c.drop(f)
 			}
 		}
 	}()
@@ -194,7 +190,9 @@ func (c *covers) open(list string, first bool) {
 				continue
 			}
 			for f := range files {
-				os.Remove(filepath.Join(c.dir, f))
+				if c.rows[c.prev][f] == "" { // a row may be in several lists: Shuffle, a playlist
+					c.drop(f)
+				}
 			}
 			delete(c.rows, k)
 		}
@@ -223,6 +221,13 @@ func (c *covers) put(src, file string) {
 	}
 	os.Rename(tmp, dst)
 	os.Remove(tmp) // a rename onto the same file leaves both names
+	delete(c.iconed, file)
+}
+
+// drop removes a row's file. Called with c.mu held.
+func (c *covers) drop(file string) {
+	os.Remove(filepath.Join(c.dir, file))
+	delete(c.iconed, file)
 }
 
 // most is how many covers are fetched at once: one while a song streams.
