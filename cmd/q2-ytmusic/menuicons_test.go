@@ -149,3 +149,20 @@ func TestNoIconsWithoutArt(t *testing.T) {
 		t.Error("files for a firmware that has no covers")
 	}
 }
+
+// The folder removed under the running app: the next list has its covers and icons again.
+func TestPicturesRemoved(t *testing.T) {
+	r := newRig(t, "urls pages window art")
+	r.d.covers.get = func(_ context.Context, u string) ([]byte, error) { return []byte(u), nil }
+	r.signIn()
+	r.do("songs")
+	eventually(t, "covers never settled", settled(r.d.covers))
+	r.do("menu")
+	os.RemoveAll(filepath.Join(r.tmp, "q2-ytmusic.art"))
+	r.pictured("menu", r.do("menu").Rows)
+	songs := r.do("songs").Rows
+	r.pictured("songs", songs)
+	if got := r.cover(songs[3]); !strings.HasPrefix(got, "https://") {
+		t.Errorf("a song's cover is %.40q", got)
+	}
+}

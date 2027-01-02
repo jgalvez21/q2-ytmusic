@@ -171,6 +171,9 @@ func (c *covers) ready() error {
 	if exists(p) {
 		return nil
 	}
+	// the first time, or another took the folder away (an older run's launcher, ending late): nothing
+	// of what was in it counts any more
+	c.kept, c.order, c.iconed = map[string]bool{}, nil, map[string]string{}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
