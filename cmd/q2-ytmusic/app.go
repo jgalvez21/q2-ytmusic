@@ -77,10 +77,11 @@ func (s settings) premiumOn() bool { return s.Premium == nil || *s.Premium }
 
 // auth is the saved sign-in, auth.json on the card (readable by the app alone).
 type auth struct {
-	Cookie   string `json:"cookie"`
-	AuthUser string `json:"authuser,omitempty"`
-	PageID   string `json:"pageid,omitempty"`
-	Account  string `json:"account,omitempty"`
+	Cookie   string    `json:"cookie"`
+	AuthUser string    `json:"authuser,omitempty"`
+	PageID   string    `json:"pageid,omitempty"`
+	Account  string    `json:"account,omitempty"`
+	At       time.Time `json:"at"` // when it was made
 }
 
 // libCache is the library as last fetched, library.json on the card, so Shuffle My Library starts
@@ -139,6 +140,7 @@ type daemon struct {
 
 	refused bool      // YouTube no longer takes the sign-in: the menu offers another
 	toldAt  time.Time // when the card's log last said so
+	renewed time.Time // when renewed cookies were last saved
 	tell256 bool      // the log says when a song still gets 256 kbps with that sign-in
 
 	cardTry time.Time // when cookies.txt last failed for want of a network
@@ -185,6 +187,7 @@ func (d *daemon) caps() caps { return readCaps(filepath.Join(d.tmp, "q2-addon.ca
 // rebuildClient makes the client for the saved sign-in. Called with d.mu held or before serving.
 func (d *daemon) rebuildClient() {
 	c := d.newClient(d.au)
+	c.Changed = func(cookie string) { d.renew(c, cookie) }
 	if p, err := yt.LoadPlayers(d.path("players.json")); err != nil {
 		log.Printf("players.json: %v (using the built-in clients)", err)
 	} else {
@@ -252,6 +255,32 @@ func (d *daemon) setAuth(a auth) error {
 	return writeJSON(d.path("auth.json"), a, 0o600)
 }
 
+// renewEvery is how often cookies YouTube renews with nearly every answer are written to the card.
+const renewEvery = time.Hour
+
+// renew keeps the cookies YouTube renewed for c, the client in use. Those that prove the session
+// (SIDTS) are saved at once.
+func (d *daemon) renew(c *yt.Client, cookie string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.client != c || d.au.Cookie == "" {
+		return
+	}
+	was, now := yt.ParseCookie(d.au.Cookie), yt.ParseCookie(cookie)
+	d.au.Cookie = cookie
+	save := time.Since(d.renewed) >= renewEvery
+	for k, v := range now {
+		save = save || was[k] != v && !strings.HasSuffix(k, "SIDCC")
+	}
+	if !save || exists(d.path("cookies.txt")) { // a new sign-in waits there
+		return
+	}
+	d.renewed = time.Now()
+	if err := writeJSON(d.path("auth.json"), d.au, 0o600); err != nil {
+		log.Printf("auth.json: %v", err)
+	}
+}
+
 // setState merges kv, the keys of one part of the app (the QR page's, the downloads' hold), into
 // the status file the firmware reads.
 func (d *daemon) setState(part string, kv map[string]string) {
@@ -275,19 +304,29 @@ func (d *daemon) setState(part string, kv map[string]string) {
 
 // noteErr handles YouTube refusing the cookies: the sign-in is kept (a network fault can look
 // like one), but the menu offers to sign in again until a fetch works or a new one is in.
-func (d *daemon) noteErr(err error) {
+// An answer to c, a client no longer in use, says nothing of the sign-in there is now.
+func (d *daemon) noteErr(c *yt.Client, err error) {
 	if !errors.Is(err, yt.ErrSignedOut) {
 		return
 	}
 	d.mu.Lock()
+	if d.client != c {
+		d.mu.Unlock()
+		return
+	}
 	tell := !d.refused || time.Since(d.toldAt) > time.Hour
 	d.refused = true
 	if tell {
 		d.toldAt, d.tell256 = time.Now(), true
 	}
+	au := d.au
 	d.mu.Unlock()
 	if tell {
-		d.cardLog("YouTube refused the sign-in: %s; %s", plain(err), d.prem.last())
+		age := "of an unknown date"
+		if !au.At.IsZero() {
+			age = "made " + time.Since(au.At).Round(time.Minute).String() + " before"
+		}
+		d.cardLog("YouTube refused the sign-in: %s; a sign-in %s, %s; %s", plain(err), age, yt.CookieNames(au.Cookie), d.prem.last())
 	}
 }
 
@@ -360,9 +399,16 @@ func (d *daemon) reloadLibrary() {
 		d.mu.Lock()
 		d.loading = false
 		if err != nil {
-			d.loadErr = errText(err)
+			if d.client == c {
+				d.loadErr = errText(err)
+			}
+			again := d.client != c && d.au.Cookie != "" // signed in anew meanwhile
 			d.mu.Unlock()
-			d.noteErr(err)
+			d.noteErr(c, err)
+			if again {
+				d.reloadLibrary()
+				return
+			}
 			log.Printf("library: %v", err)
 			return
 		}

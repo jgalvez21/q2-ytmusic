@@ -79,7 +79,7 @@ func (d *daemon) fetchSection(op string, s *section, c *yt.Client) {
 		return
 	}
 	if err != nil {
-		d.noteErr(err)
+		d.noteErr(c, err)
 		log.Printf("%s: %v", op, err)
 		return
 	}

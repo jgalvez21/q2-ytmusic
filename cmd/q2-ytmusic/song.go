@@ -234,7 +234,7 @@ func (d *daemon) setLibrary(t yt.Track, on bool) q2spot.Reply {
 	defer cancel()
 	t, err := c.WithLibraryTokens(ctx, t)
 	if err != nil {
-		d.noteErr(err)
+		d.noteErr(c, err)
 		return q2spot.Fail(q2spot.Error, errText(err))
 	}
 	tok := t.LibRemove

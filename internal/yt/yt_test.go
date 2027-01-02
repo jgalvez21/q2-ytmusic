@@ -77,6 +77,7 @@ type fake struct {
 func newFake(t *testing.T, h func(ep string, body map[string]any, r *http.Request) any) (*fake, *Client) {
 	f := &fake{t: t, h: h}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", time.Unix(1700000000, 0).UTC().Format(http.TimeFormat)) // c.Now, below
 		if strings.HasSuffix(r.URL.Path, "/visitor_id") { // asked before the first player request
 			json.NewEncoder(w).Encode(map[string]any{"responseContext": map[string]any{"visitorData": "V"}})
 			return

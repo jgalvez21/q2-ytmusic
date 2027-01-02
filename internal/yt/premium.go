@@ -107,7 +107,7 @@ func (c *Client) ResolvePremium(ctx context.Context, solver Challenger, p Premiu
 	h.Set("X-Origin", ytOrigin)
 	h.Set("X-YouTube-Client-Name", strconv.Itoa(tv.ID))
 	h.Set("X-YouTube-Client-Version", tv.Version)
-	h.Set("Cookie", c.cookie)
+	h.Set("Cookie", c.Cookie())
 	h.Set("Authorization", c.authorization(ytOrigin))
 	h.Set("X-Goog-AuthUser", c.authUser)
 	if c.pageID != "" {

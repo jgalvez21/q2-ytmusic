@@ -39,7 +39,7 @@ func (d *daemon) page(id, params string, fresh bool) ([]yt.Shelf, error) {
 	defer cancel()
 	shelves, err := c.BrowsePage(ctx, id, params)
 	if err != nil {
-		d.noteErr(err)
+		d.noteErr(c, err)
 		return nil, err
 	}
 	d.mu.Lock()

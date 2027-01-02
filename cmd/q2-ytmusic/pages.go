@@ -234,12 +234,17 @@ func (d *daemon) cardSignIn() {
 	if name, err := d.trySignIn(ctx, auth{Cookie: cookie, AuthUser: "0"}); err != nil {
 		if !errors.Is(err, yt.ErrSignedOut) { // no Wi-Fi yet, say: the cookies may be good, so they stay
 			d.mu.Lock()
+			first := d.cardTry.IsZero()
 			d.cardTry = time.Now()
 			d.mu.Unlock()
+			if first {
+				d.cardLog("the new sign-in in cookies.txt can't be checked yet: %s", plain(err))
+			}
 			d.signin.fail("Trying again soon: " + errText(err))
 			return
 		}
 		d.signin.fail("cookies.txt: " + errText(err))
+		d.cardLog("YouTube refused the new sign-in in cookies.txt: %s; %s", plain(err), yt.CookieNames(cookie))
 	} else {
 		d.signin.fail("")
 		log.Printf("signed in from cookies.txt as %s", name)
@@ -254,10 +259,11 @@ func (d *daemon) trySignIn(ctx context.Context, a auth) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	a.Account = name
+	a.Account, a.Cookie, a.At = name, c.Cookie(), time.Now()
 	if err := d.setAuth(a); err != nil {
 		return "", err
 	}
+	d.cardLog("signed in: %s", yt.CookieNames(a.Cookie))
 	d.reloadLibrary()
 	return name, nil
 }
@@ -320,7 +326,7 @@ func (d *daemon) tracks(key string) (string, []yt.Track, error) {
 		return "", nil, fmt.Errorf("no list %q", key)
 	}
 	if err != nil {
-		d.noteErr(err)
+		d.noteErr(c, err)
 		return title, nil, err
 	}
 	d.mu.Lock()
@@ -362,7 +368,7 @@ func (d *daemon) playlists() ([]yt.Track, error) {
 	defer cancel()
 	pls, err := c.Playlists(ctx)
 	if err != nil {
-		d.noteErr(err)
+		d.noteErr(c, err)
 		return nil, err
 	}
 	d.taken(c)

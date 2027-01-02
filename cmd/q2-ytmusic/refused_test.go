@@ -97,12 +97,47 @@ func TestSignInRefused(t *testing.T) {
 func TestSignInRefusedOnce(t *testing.T) {
 	r := newRig(t, "urls pages")
 	r.signIn()
-	r.d.noteErr(yt.ErrSignedOut)
+	r.d.noteErr(r.d.client, yt.ErrSignedOut)
 	if r.do("menu").Rows[0].Title != "Sign In Again" {
 		t.Fatal("not said")
 	}
 	r.do("playlists")
 	if r.do("menu").Rows[0].Title != "Shuffle My Library" {
 		t.Error("still said")
+	}
+}
+
+// A refusal of the sign-in before, coming late, isn't the new one's.
+func TestLateRefusal(t *testing.T) {
+	r := newRig(t, "urls pages")
+	r.signIn()
+	old := r.d.client
+	r.d.mu.Lock()
+	r.d.rebuildClient()
+	r.d.mu.Unlock()
+	r.d.noteErr(old, yt.ErrSignedOut)
+	if r.do("menu").Rows[0].Title != "Shuffle My Library" {
+		t.Error("the old one's refusal counts")
+	}
+}
+
+// Cookies YouTube renews survive a restart, and never stand over a new sign-in.
+func TestRenewedSaved(t *testing.T) {
+	r := newRig(t, "urls pages")
+	r.signIn()
+	saved := func() string { var a auth; readJSON(filepath.Join(r.dir, "auth.json"), &a); return a.Cookie }
+	c := r.d.client
+	r.d.renew(c, c.Cookie()+"; __Secure-1PSIDTS=one")
+	if !strings.Contains(saved(), "PSIDTS=one") {
+		t.Error("not saved")
+	}
+	r.d.renew(c, c.Cookie()+"; __Secure-1PSIDTS=one; SIDCC=x")
+	if strings.Contains(saved(), "SIDCC") || !strings.Contains(r.d.au.Cookie, "SIDCC=x") {
+		t.Error("a small one is written at once")
+	}
+	os.WriteFile(filepath.Join(r.dir, "cookies.txt"), []byte("waiting"), 0o644)
+	r.d.renew(c, c.Cookie()+"; __Secure-1PSIDTS=two")
+	if strings.Contains(saved(), "two") {
+		t.Error("written while a new sign-in waits")
 	}
 }

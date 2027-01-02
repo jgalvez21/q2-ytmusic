@@ -53,8 +53,9 @@ type Client struct {
 	HTTP *http.Client
 	Now  func() time.Time // for SAPISIDHASH: the Q2's clock may be unset
 
-	cookie   string // the Cookie header, "" signed out
-	sapisid  map[string]string
+	// Changed is told the Cookie header when YouTube's answers renewed some of it (renew.go).
+	Changed func(cookie string)
+
 	authUser string // X-Goog-AuthUser, the account's index in the browser ("0")
 	pageID   string // a brand account's id (onBehalfOfUser), optional
 
@@ -64,7 +65,10 @@ type Client struct {
 	MusicBase, YTBase string
 
 	mu      sync.Mutex
-	visitor string // X-Goog-Visitor-Id, learned from any signed-in answer
+	cookie  string // the Cookie header, "" signed out
+	sapisid map[string]string
+	skew    time.Duration // YouTube's clock less this one, when they differ much
+	visitor string        // X-Goog-Visitor-Id, learned from any signed-in answer
 	// the one of the players asked without the sign-in: the account's must not stand in for it
 	anonVisitor string
 }
@@ -82,7 +86,11 @@ func New(h *http.Client, cookie, authUser, pageID string) *Client {
 }
 
 // SignedIn is whether the client has cookies that can sign requests.
-func (c *Client) SignedIn() bool { return c.cookie != "" && len(c.sapisid) > 0 }
+func (c *Client) SignedIn() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cookie != "" && len(c.sapisid) > 0
+}
 
 // sidCookies are the cookies Google signs a request's Authorization with, by scheme.
 func sidCookies(cookie string) map[string]string {
@@ -116,7 +124,10 @@ func ParseCookie(s string) map[string]string {
 
 // authorization is the SAPISIDHASH header music.youtube.com's own page sends.
 func (c *Client) authorization(origin string) string {
-	ts := strconv.FormatInt(c.Now().Unix(), 10)
+	now := c.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ts := strconv.FormatInt(now.Add(c.skew).Unix(), 10)
 	var parts []string
 	for _, scheme := range []string{"SAPISIDHASH", "SAPISID1PHASH", "SAPISID3PHASH"} {
 		sid := c.sapisid[scheme]
@@ -231,8 +242,21 @@ func (c *Client) music(ctx context.Context, ep string, body map[string]any, quer
 	return c.ask(ctx, ep, body, query, decodeWhole)
 }
 
-// ask is music with the answer read by decode.
+// ask is music with the answer read by decode. A sign-in refused for the Q2's clock being wrong is
+// asked about once more, with YouTube's time.
 func (c *Client) ask(ctx context.Context, ep string, body map[string]any, query string, decode decoder) (map[string]any, error) {
+	before := c.clockSkew()
+	resp, err := c.askOnce(ctx, ep, body, query, decode)
+	if !c.SignedIn() || c.clockSkew() == before {
+		return resp, err
+	}
+	if known, in := loggedIn(resp); errors.Is(err, ErrSignedOut) || err == nil && known && !in {
+		return c.askOnce(ctx, ep, body, query, decode)
+	}
+	return resp, err
+}
+
+func (c *Client) askOnce(ctx context.Context, ep string, body map[string]any, query string, decode decoder) (map[string]any, error) {
 	body["context"] = c.musicContext()
 	u := c.MusicBase + "/youtubei/v1/" + ep + "?prettyPrint=false"
 	if query != "" {
@@ -249,7 +273,7 @@ func (c *Client) ask(ctx context.Context, ep string, body map[string]any, query 
 		h.Set("X-Goog-Visitor-Id", v)
 	}
 	if c.SignedIn() {
-		h.Set("Cookie", c.cookie)
+		h.Set("Cookie", c.Cookie())
 		h.Set("Authorization", c.authorization(musicOrigin))
 		h.Set("X-Goog-AuthUser", c.authUser)
 		if c.pageID != "" {
@@ -300,6 +324,7 @@ func (c *Client) postDecoded(ctx context.Context, u string, h http.Header, body 
 		return nil, err
 	}
 	defer res.Body.Close()
+	c.learn(h, res)
 	out, jerr := decode(io.LimitReader(res.Body, maxBody))
 	if res.StatusCode != 200 {
 		return nil, &APIError{Endpoint: ep, HTTP: res.StatusCode, Msg: str(out, "error", "message")}
