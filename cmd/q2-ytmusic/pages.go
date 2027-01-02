@@ -140,9 +140,11 @@ func (d *daemon) menu() q2spot.Reply {
 		} else if msg := d.signin.result(); msg != "" {
 			row.Subtitle = msg
 		}
+		settings := list("settings", "Settings", "", "")
+		d.covers.noIcons([]q2spot.Row{settings})
 		return q2spot.Reply{Message: "refresh", Rows: []q2spot.Row{row,
 			info("Or copy cookies.txt to the card's", ".ytmusic folder and open this page again"),
-			searchRow, list("settings", "Settings", "", "")}}
+			searchRow, settings}}
 	}
 	d.signin.stop()
 	lib := d.library()
@@ -160,8 +162,10 @@ func (d *daemon) menu() q2spot.Reply {
 		shuffleSub = lerr
 	}
 	// Search second: as the first row, the firmware shows it only as a small glass in the title bar
-	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, "lib 0"),
-		searchRow,
+	search := searchRow
+	search.URI = "search" // for its icon alone: the firmware opens its keyboard whatever it is
+	rows := []q2spot.Row{act("shuffle", "Shuffle My Library", shuffleSub, menuShuffle),
+		search,
 		list("home", "Home", "Picked for you", ""),
 		list("explore", "Explore", "New releases, charts, moods & genres", ""),
 		list("songs", "Songs", plural(len(lib.Songs), "song"), ""),
@@ -173,6 +177,9 @@ func (d *daemon) menu() q2spot.Reply {
 		list("podcasts", "Podcasts", d.sectionCount("podcasts", "podcast"), ""),
 		list("downloads", "Downloads", d.dl.summary(), ""),
 		list("settings", "Settings", "", "")}
+	if d.caps().Art {
+		d.covers.icons(rows)
+	}
 	if loading {
 		if onLiked {
 			rows[5].Subtitle = fmt.Sprintf("Updating… %d", n)
